@@ -32,7 +32,7 @@
       <section class="panel preview" aria-labelledby="preview-title">
         <div class="panel-heading"><h2 id="preview-title">配信プレビュー</h2><span class="feed-label"><i></i><span id="feed-label">順位帯 ON</span></span></div>
         <div class="monitor">
-          <iframe src="/overlay?preview=1" title="背景映像付きの順位帯プレビュー"></iframe>
+          <iframe id="program-preview" src="/overlay?preview=1" title="配信グラフィックのプレビュー"></iframe>
         </div>
         <div class="preview-footer">
           <div class="preview-meta"><span class="size-label">16:9</span><span id="remaining-label">— 部隊残存</span></div>
@@ -113,6 +113,27 @@
             <div class="two-buttons">
               <button type="button" id="pause" class="button"><span aria-hidden="true">Ⅱ</span> <span id="pause-label">巡回を停止</span></button>
               <button type="button" id="next" class="button">次の4チーム <span aria-hidden="true">→</span></button>
+            </div>
+          </div>
+        </section>
+        <section class="panel result-operator" aria-labelledby="result-controls-title">
+          <div class="panel-heading"><h2 id="result-controls-title">リザルト送出</h2><span id="result-status" class="board-state" role="status">試合中</span></div>
+          <div class="panel-body">
+            <fieldset>
+              <legend>表示するリザルト</legend>
+              <div class="segmented">
+                <label><input type="radio" name="result-mode" value="match" checked><span>試合結果</span></label>
+                <label><input type="radio" name="result-mode" value="series"><span>総合順位</span></label>
+              </div>
+            </fieldset>
+            <div id="result-page-row" class="result-page-row" hidden><label for="result-page">ページ</label><select id="result-page"></select></div>
+            <div class="two-buttons result-actions">
+              <button id="result-preview" type="button" class="button">プレビュー</button>
+              <button id="result-send" type="button" class="button primary-button">配信に表示</button>
+            </div>
+            <div class="match-actions">
+              <button id="result-return" type="button" class="quiet-button">試合画面に戻す</button>
+              <button id="finish-demo" type="button" class="quiet-button">模擬試合を終了 →</button>
             </div>
           </div>
         </section>

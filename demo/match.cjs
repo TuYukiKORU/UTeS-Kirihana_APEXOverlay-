@@ -41,6 +41,8 @@ function createMatch(now = Date.now(), roster = sampleRoster()) {
     simulating: false,
     simulationDue: null,
     finished: false,
+    results: null,
+    resultOnAir: null,
     events: [],
   };
   resetRotation(state, now);
@@ -60,6 +62,10 @@ function standings(state) {
     return { ...team, positionPoints, matchPoints,
       total: matchPoints + (state.mode === 'series' ? team.previousPoints : 0) };
   });
+  return rankRows(rows);
+}
+
+function rankRows(rows) {
   rows.sort((a, b) => b.total - a.total);
   let rank = 0;
   return rows.map((row, index) => {
@@ -96,6 +102,30 @@ function recordKill(state, team, now) {
   addEvent(state, `${team.id} が1キル獲得`, now);
 }
 
+function finishMatch(state, now) {
+  const match = state.teams.map(({ id, name, color, placement, kills, previousPoints }) => {
+    const positionPoints = placementPoints[placement - 1];
+    return { id, name, color, placement, kills, positionPoints, previousPoints, total: kills + positionPoints };
+  }).sort((a, b) => a.placement - b.placement);
+  const series = new Map();
+  for (const team of state.roster) {
+    if (!state.scores.has(team.id)) continue;
+    const previousPoints = state.scores.get(team.id);
+    series.set(team.id, { id: team.id, name: team.name, color: team.color, previousPoints, matchPoints: null, total: previousPoints });
+  }
+  for (const team of match) {
+    series.set(team.id, { id: team.id, name: team.name, color: team.color, previousPoints: team.previousPoints,
+      matchPoints: team.total, total: team.previousPoints + team.total });
+  }
+  state.finished = true;
+  state.stale = false;
+  state.simulating = false;
+  state.simulationDue = null;
+  state.results = { matchNumber: state.matchNumber, map: state.map, winner: match[0],
+    match, series: rankRows([...series.values()]) };
+  addEvent(state, `${state.results.winner.id} がマッチ1位 · 結果確認`, now);
+}
+
 function eliminate(state, team, now) {
   const activeTeams = aliveTeams(state);
   team.placement = activeTeams.length;
@@ -103,10 +133,7 @@ function eliminate(state, team, now) {
   if (activeTeams.length !== 2) return;
   const winner = activeTeams.find(candidate => candidate !== team);
   winner.placement = 1;
-  state.finished = true;
-  state.simulating = false;
-  state.simulationDue = null;
-  addEvent(state, `${winner.id} がマッチ1位 · 結果確認`, now);
+  finishMatch(state, now);
 }
 
 function tick(state, now, random = Math.random) {
@@ -162,6 +189,8 @@ function startMatch(state, lineup, now) {
   state.map = maps[(maps.indexOf(state.map) + 1) % maps.length];
   state.preparing = false;
   state.finished = false;
+  state.results = null;
+  state.resultOnAir = null;
   state.stale = false;
   state.paused = false;
   resetRotation(state, now);
@@ -245,6 +274,23 @@ function applyAction(state, action, now) {
     case 'startMatch':
       startMatch(state, action.lineup, now);
       break;
+    case 'finishDemo': {
+      if (state.preparing || state.finished) throw new Error('進行中の模擬試合を選んでください。');
+      aliveTeams(state).sort((a, b) => b.kills - a.kills).forEach((team, index) => { team.placement = index + 1; });
+      finishMatch(state, now);
+      break;
+    }
+    case 'sendResult':
+      if (!state.results || !['match', 'series'].includes(action.mode)) throw new Error('試合終了後にリザルトを選んでください。');
+      if (!Number.isInteger(action.page) || action.page < 1 || action.page > Math.ceil(state.results[action.mode].length / 20)) {
+        throw new Error('表示するページを選んでください。');
+      }
+      state.resultOnAir = { mode: action.mode, page: action.page };
+      addEvent(state, `${action.mode === 'match' ? '試合結果' : '総合順位'}を送出`, now);
+      break;
+    case 'hideResult':
+      state.resultOnAir = null;
+      break;
     case 'reset':
       return createMatch(now, state.roster);
     default:
@@ -256,7 +302,7 @@ function applyAction(state, action, now) {
 function view(state, now = Date.now()) {
   return {
     ...Object.fromEntries(['matchNumber', 'map', 'mode', 'interval', 'paused', 'visible', 'stale',
-      'simulating', 'finished', 'events', 'pageIds', 'page', 'boards', 'preparing', 'roster'].map(key => [key, state[key]])),
+      'simulating', 'finished', 'events', 'pageIds', 'page', 'boards', 'preparing', 'roster', 'results', 'resultOnAir'].map(key => [key, state[key]])),
     nextMap: maps[(maps.indexOf(state.map) + 1) % maps.length],
     remaining: state.finished ? 1 : aliveTeams(state).length,
     totalPages: Math.ceil(state.teams.length / 4),

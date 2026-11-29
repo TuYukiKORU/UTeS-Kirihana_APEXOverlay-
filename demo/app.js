@@ -1,5 +1,6 @@
 const item = id => document.getElementById(id);
 const modeInputs = [...document.querySelectorAll('input[name="mode"]')];
+const resultInputs = [...document.querySelectorAll('input[name="result-mode"]')];
 const interval = item('interval');
 const target = item('target');
 const connection = item('connection');
@@ -17,6 +18,10 @@ let pending = false;
 let readingAdImage = false;
 let dropAdImage = false;
 let publishedAd;
+let resultMode = 'match';
+let resultPage = 1;
+let previewingResult = false;
+let previewSelectionKey;
 let receivedAt = performance.now();
 
 function element(tag, content, className) {
@@ -54,7 +59,35 @@ function renderControls() {
   item('show-ad').disabled = !working;
   item('hide-team').disabled = !working || !state?.boards.team.visible;
   item('hide-ad').disabled = !working || !state?.boards.ad.visible;
+  const hasResults = working && !!state?.results;
+  for (const control of [...resultInputs, item('result-page'), item('result-preview'), item('result-send')]) control.disabled = !hasResults;
+  item('result-return').disabled = !working || !state?.resultOnAir;
+  item('finish-demo').disabled = !working || state?.preparing || state?.finished;
   rosterControls.render(state, working);
+}
+
+function renderResults() {
+  const pageCount = state.results ? Math.ceil(state.results[resultMode].length / 20) : 0;
+  const pageSelect = item('result-page');
+  if (pageCount === 0) previewingResult = false;
+  resultPage = Math.min(resultPage, pageCount || 1);
+  item('result-page-row').hidden = pageCount < 2;
+  if (pageSelect.options.length !== pageCount) {
+    pageSelect.replaceChildren(...Array.from({ length: pageCount }, (_, index) => new Option(`${index + 1} / ${pageCount}`, index + 1)));
+  }
+  pageSelect.value = String(resultPage);
+  item('result-preview').textContent = previewingResult ? 'プレビューを閉じる' : 'プレビュー';
+  item('result-preview').setAttribute('aria-pressed', String(previewingResult));
+  const onAirLabel = state.resultOnAir?.mode === 'series' ? '総合順位' : '試合結果';
+  const status = item('result-status');
+  status.textContent = state.resultOnAir ? `${onAirLabel}を送出中` : state.results ? '表示できます' : state.preparing ? '試合準備中' : '試合中';
+  status.classList.toggle('is-visible', !!state.resultOnAir);
+  const selection = previewingResult ? { mode: resultMode, page: resultPage } : null;
+  const key = selection ? `${selection.mode}/${selection.page}` : '';
+  if (key !== previewSelectionKey) {
+    item('program-preview').contentWindow?.postMessage({ type: 'result-preview', selection }, location.origin);
+    previewSelectionKey = key;
+  }
 }
 
 function renderAdAsset() {
@@ -92,15 +125,19 @@ function render() {
   connection.lastElementChild.textContent = connected ? 'ローカル接続' : state ? '再接続中' : '接続中';
   renderControls();
   if (!state) return;
+  renderResults();
 
   item('match-label').textContent = `MATCH ${String(state.matchNumber + Number(state.preparing)).padStart(2, '0')}`;
   item('match-phase').textContent = state.preparing ? '試合準備中' : '模擬試合';
   item('map-label').textContent = state.preparing ? state.nextMap : state.map;
-  feed.textContent = !connected ? '接続待ち' : state.visible ? '順位帯 ON' : '順位帯 OFF';
-  feed.parentElement.classList.toggle('is-ready', connected && state.visible);
-  feed.parentElement.classList.toggle('is-hidden', connected && !state.visible);
-  item('remaining-label').textContent = state.preparing ? '試合準備中' : state.stale || !connected ? '更新停止' : state.finished ? '試合終了' : `${state.remaining} 部隊残存`;
-  item('page-label').textContent = state.preparing ? '— / —' : `${String(state.page).padStart(2, '0')} / ${String(state.totalPages).padStart(2, '0')}`;
+  feed.textContent = !connected ? '接続待ち' : previewingResult ? 'リザルトのプレビュー' : state.resultOnAir ? 'リザルト送出中' : state.visible ? '順位帯 ON' : '順位帯 OFF';
+  feed.parentElement.classList.toggle('is-ready', connected && !previewingResult && (state.visible || !!state.resultOnAir));
+  feed.parentElement.classList.toggle('is-hidden', connected && !previewingResult && !state.resultOnAir && !state.visible);
+  const showingResults = previewingResult || !!state.resultOnAir;
+  item('remaining-label').textContent = showingResults ? '試合終了後のリザルト' : state.preparing ? '試合準備中'
+    : state.stale || !connected ? '更新停止' : state.finished ? '試合終了' : `${state.remaining} 部隊残存`;
+  item('page-label').textContent = showingResults || state.preparing ? '' : `${String(state.page).padStart(2, '0')} / ${String(state.totalPages).padStart(2, '0')}`;
+  item('pagination').style.visibility = showingResults || state.preparing ? 'hidden' : '';
   item('pagination').replaceChildren(...Array.from({ length: state.totalPages }, (_, index) => {
     const mark = element('span');
     mark.classList.toggle('current', index + 1 === state.page);
@@ -141,7 +178,7 @@ function render() {
 function updateProgress(now) {
   if (state) {
     const elapsed = state.paused ? 0 : now - receivedAt;
-    const ratio = state.preparing ? 0 : Math.max(0, (state.msLeft - elapsed) / (state.interval * 1000));
+    const ratio = state.preparing || previewingResult || state.resultOnAir ? 0 : Math.max(0, (state.msLeft - elapsed) / (state.interval * 1000));
     fill.style.transform = `scaleX(${ratio})`;
   }
   requestAnimationFrame(updateProgress);
@@ -160,6 +197,7 @@ async function send(type, fields = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ type, ...fields }),
+      signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) throw new Error((await response.json()).error);
     return true;
@@ -188,6 +226,38 @@ interval.addEventListener('change', () => {
 for (const input of modeInputs) {
   input.addEventListener('change', () => send('settings', { mode: input.value, interval: state.interval }));
 }
+for (const input of resultInputs) {
+  input.addEventListener('change', () => {
+    resultMode = input.value;
+    resultPage = 1;
+    render();
+  });
+}
+item('result-page').addEventListener('change', event => {
+  resultPage = Number(event.target.value);
+  render();
+});
+item('finish-demo').addEventListener('click', () => send('finishDemo'));
+item('result-preview').addEventListener('click', () => {
+  previewingResult = !previewingResult;
+  render();
+});
+item('result-send').addEventListener('click', async () => {
+  if (await send('sendResult', { mode: resultMode, page: resultPage })) {
+    previewingResult = false;
+    render();
+  }
+});
+item('result-return').addEventListener('click', async () => {
+  if (await send('hideResult')) {
+    previewingResult = false;
+    render();
+  }
+});
+item('program-preview').addEventListener('load', () => {
+  previewSelectionKey = undefined;
+  if (state) renderResults();
+});
 
 item('team-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -263,14 +333,20 @@ item('reset').addEventListener('click', async () => {
 });
 
 renderControls();
-const stream = new EventSource('/api/stream');
-stream.onmessage = event => {
-  connected = true;
-  receivedAt = performance.now();
-  state = JSON.parse(event.data);
-  render();
-};
-stream.onerror = () => {
-  connected = false;
-  render();
-};
+let stream;
+function connect() {
+  stream = new EventSource('/api/stream');
+  stream.onmessage = event => {
+    connected = true;
+    receivedAt = performance.now();
+    state = JSON.parse(event.data);
+    render();
+  };
+  stream.onerror = () => {
+    connected = false;
+    render();
+  };
+}
+window.addEventListener('pagehide', () => stream.close());
+window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
+connect();

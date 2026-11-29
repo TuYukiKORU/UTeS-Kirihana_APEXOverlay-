@@ -47,6 +47,43 @@ body.preview::before { content: ""; position: fixed; inset: 0; background: linea
 #ad-copy { min-width: 0; }
 #ad-detail { font-size: clamp(8px, 1.02cqw, 22px); line-height: 1.25; color: #f0dddd; }
 #ad-image { display: block; width: auto; height: clamp(22px, 4.1cqw, 86px); max-width: 13cqw; object-fit: contain; }
+
+.result-screen { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 1.05cqw; padding: 2.5cqw 4.2cqw; background: linear-gradient(112deg, #171218 14%, #251521 68%, #391824); border-top: .48cqw solid #ed3848; }
+.result-screen::before { content: ""; position: absolute; inset: 0 0 auto auto; width: 33%; height: 29%; background: linear-gradient(134deg, transparent 50%, #d52b4b28 50%); pointer-events: none; }
+.result-header, .result-leader, .result-tables, .result-footer { position: relative; }
+.result-header { display: flex; justify-content: space-between; align-items: end; gap: 1em; }
+.result-stage { margin: 0 0 .28cqw; color: #fa8d9d; font-weight: 800; font-size: 1.22cqw; letter-spacing: .1em; }
+.result-header h1 { margin: 0; font-size: 4.1cqw; line-height: 1.05; font-weight: 850; letter-spacing: .05em; }
+.result-meta { display: grid; justify-items: end; gap: .24cqw; padding-bottom: .12cqw; }
+.result-meta strong { color: #fff0f3; font-size: 1.74cqw; letter-spacing: .075em; }
+.result-meta span { color: #e6bdc9; font-size: 1.07cqw; }
+.result-leader { display: grid; grid-template-columns: minmax(11cqw, auto) minmax(0, 1fr) minmax(8cqw, auto); align-items: stretch; border: 1px solid #97445a; background: linear-gradient(90deg, #46212e, #2e1d29); min-height: 4.55cqw; }
+.result-lead-label { display: grid; place-items: center; padding: .5cqw .9cqw; font-weight: 850; background: #a8213a; font-size: 1.19cqw; letter-spacing: .055em; white-space: nowrap; }
+.result-lead-team { display: flex; align-items: center; gap: .8cqw; padding: .45cqw 1.05cqw; min-width: 0; }
+.result-lead-team strong { flex: 0 0 auto; font-size: 2.2cqw; line-height: 1.04; color: #fff7f1; letter-spacing: .045em; }
+.result-lead-team span { color: #ffd5de; font-size: 1.15cqw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.result-lead-score { display: grid; align-content: center; justify-items: center; gap: .04cqw; padding: .45cqw .8cqw; background: #74243e; }
+.result-lead-score span { font-size: .92cqw; color: #ffdbe4; }
+.result-lead-score strong { font-size: 2.3cqw; line-height: 1; }
+.result-tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 1.05cqw; }
+.result-tables.single { grid-template-columns: minmax(0, 1fr); }
+.result-tables table { width: 100%; table-layout: fixed; border-collapse: collapse; border: 1px solid #704356; font-size: 1.29cqw; line-height: 1.05; }
+.result-tables th, .result-tables td { text-align: right; vertical-align: middle; white-space: nowrap; padding: .26cqw .65cqw; }
+.result-tables th { color: #ffe4eb; background: #6d2d45; font-size: 1.03cqw; height: 2.42cqw; }
+.result-tables td { height: 2.96cqw; border-bottom: 1px solid #6744538a; }
+.result-tables tbody tr { background: #241b27; }
+.result-tables tbody tr:nth-child(even) { background: #2e202c; }
+.result-tables tbody tr.is-lead { background: #4a2939; }
+.result-tables .match-results th:first-child { width: 43%; text-align: left; }
+.result-tables .series-results th:first-child { width: 10%; }
+.result-tables .series-results th:nth-child(2) { width: 40%; text-align: left; }
+.result-tables td.result-team { text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.result-team i { display: inline-block; width: .3cqw; height: .84cqw; vertical-align: -.07cqw; margin-right: .4cqw; background: var(--team-color); }
+.result-team strong { margin-right: .42cqw; letter-spacing: .035em; }
+.result-team span { color: #e3becb; font-size: 1.02cqw; }
+.result-tables .result-points { color: #ffd6df; font-weight: 850; font-size: 1.47cqw; background: #bd39591c; }
+.result-footer { display: flex; justify-content: space-between; color: #e2b9c6; font-size: .94cqw; padding-top: .22cqw; }
+
 @container (max-width: 540px) {
   .ticker { grid-template-columns: minmax(54px, 13.2cqw) minmax(0, 1fr); min-height: 10cqw; }
   .ticker-lead { padding-inline: .7cqw; }
