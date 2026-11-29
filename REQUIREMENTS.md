@@ -79,6 +79,7 @@ ALGSの採点は順位点と1キル1点の合計。対象のマッチポイン�
 | Google Sheets API | 名簿や進行表をSheetsで運用する場合の優先候補。`spreadsheets.values.batchGet` で指定範囲をまとめて読み、差分プレビューから取り込む。公開に使う項目を専用ファイルに置き、読取専用権限で接続する。Sheetsの権限スコープはファイル単位で、タブやセル範囲には限定できない。 [Google Sheetsのセル取得](https://developers.google.com/workspace/sheets/api/guides/values)・[Sheetsの権限スコープ](https://developers.google.com/workspace/sheets/api/scopes) |
 | Battlefyの主催者CSV | 参加受付にBattlefyを使う大会では、管理画面の **Participants → Export Info** から名簿を取得できる。エクスポートには独自の登録項目も含まれるため、配信に必要な列だけを取り込む。公式ヘルプで確認できたCSV機能を採用候補とする。 [Battlefyの主催者向け案内](https://help.battlefy.com/en/articles/6977819-how-do-i-manage-participants) |
 | EA LiveAPI 2.0 | **速報の自動化はこれを先に検証する。** PCのApexクライアントからWebSocketで視点変更・キル・部隊脱落などを受信する。ゲーム同梱のスキーマには `CustomMatch_GetLobbyPlayers` とその応答があり、ロビー内チームと選手の名簿照合にも使える可能性がある。当日の観戦者権限と大会サーバーで取得範囲を確認する。学校名・開催日程・採点規程は主催者データで補う。 [EAのLiveAPI 2.0発表](https://www.ea.com/seed/news/revelry-patch-notes) |
+| Overstat | 公開大会の **Share / Export → Liquipedia** から試合別の着順・キル・採点設定を自動取得する。確認した公開大会では、同じメニューのCSVは累積得点のみだった。配信側には終了済みの試合を反映し、手動の着順・キル・調整点の訂正は再同期後も保持する。 [Overstatの公開大会例](https://overstat.gg/tournament/vesascrims/23440.VESA_Scrim_MP_11_28_2026/standings/overall/scoreboard) |
 | Apex Legends Status・DGS | 自大会のカスタムをDGSに取り込み、試合後の順位・キル・集計を参照する候補。公開されているv2系のIngram仕様では、大会一覧やチーム成績を取得でき、アカウントトークンが必要。DGS v3のAPIドキュメントはログインが必要で、現在の取得項目・制限と、配信システムへの組み込み条件は採用時に確認する。v2系の案内には商用利用と直接競合する用途に条件がある。 [DGS v3](https://apexlegendsstatus.com/tournament/)・[Ingram APIの公開仕様](https://apexlegendsstatus.com/tournament-stable/api) |
 
 ### ALGSなど外部大会

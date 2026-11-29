@@ -3,7 +3,8 @@ const { readFile } = require('node:fs/promises');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { createMatch, applyAction, tick, view, sampleRoster } = require('./match.cjs');
-const { upsertTeam, readRoster, writeRoster } = require('./roster.cjs');
+const { upsertTeam, readRoster, writeLocalJson } = require('./roster.cjs');
+const { createOverstatSync } = require('./overstat-sync.cjs');
 
 const host = '127.0.0.1';
 const port = Number(process.env.APEX_DEMO_PORT ?? 4173);
@@ -14,6 +15,7 @@ const files = new Map([
   ['/overlay.css', ['overlay.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/roster.js', ['roster.js', 'text/javascript; charset=utf-8']],
+  ['/overstat-ui.js', ['overstat-ui.js', 'text/javascript; charset=utf-8']],
   ['/overlay.js', ['overlay.js', 'text/javascript; charset=utf-8']],
   ['/arena.png', ['arena.png', 'image/png']],
 ]);
@@ -22,6 +24,15 @@ const maxImageBytes = 2 * 1024 * 1024;
 const rosterPath = process.env.APEX_ROSTER_PATH || path.join(__dirname, '.data', 'roster.json');
 let state = createMatch(Date.now(), readRoster(rosterPath, sampleRoster()));
 let adImage = null;
+const overstatPath = process.env.APEX_OVERSTAT_PATH || path.join(__dirname, '.data', 'overstat.json');
+const overstat = createOverstatSync(overstatPath, publish);
+
+function broadcastState() {
+  const manual = view(state);
+  const { status, results, onAir } = overstat.view(state.roster);
+  return status.enabled ? { ...manual, overstat: status, results, resultOnAir: onAir && { mode: onAir.mode, page: onAir.page },
+    programResults: onAir?.results ?? null } : { ...manual, overstat: status, programResults: manual.results };
+}
 
 function readAdImage(data) {
   const match = typeof data === 'string' && /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
@@ -45,7 +56,7 @@ function json(response, status, data) {
 }
 
 function publish() {
-  const message = `data: ${JSON.stringify(view(state))}\n\n`;
+  const message = `data: ${JSON.stringify(broadcastState())}\n\n`;
   for (const stream of streams) stream.write(message);
 }
 
@@ -62,12 +73,12 @@ async function handle(request, response) {
   }
   if (request.method === 'GET' && url.pathname === '/api/stream') {
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
-    response.write(`retry: 1000\ndata: ${JSON.stringify(view(state))}\n\n`);
+    response.write(`retry: 1000\ndata: ${JSON.stringify(broadcastState())}\n\n`);
     streams.add(response);
     response.on('close', () => streams.delete(response));
     return;
   }
-  if (request.method === 'GET' && url.pathname === '/api/state') return json(response, 200, view(state));
+  if (request.method === 'GET' && url.pathname === '/api/state') return json(response, 200, broadcastState());
   if (request.method === 'POST' && url.pathname === '/api/action') {
     const origin = `http://${request.headers.host}`;
     if ((request.headers.origin && request.headers.origin !== origin)
@@ -85,12 +96,17 @@ async function handle(request, response) {
       if (action?.type === 'saveTeam') {
         const roster = upsertTeam(state.roster, action);
         try {
-          writeRoster(rosterPath, roster);
+          writeLocalJson(rosterPath, roster);
         } catch (error) {
           console.error(error.message);
           return json(response, 500, { error: 'チーム名簿を保存できませんでした。' });
         }
         state.roster = roster;
+        publish();
+        return json(response, 200, { ok: true });
+      }
+      if (overstat.action(action ?? {}, state.roster)) {
+        if (action.type === 'connectOverstat') state.resultOnAir = null;
         publish();
         return json(response, 200, { ok: true });
       }
@@ -129,8 +145,9 @@ const server = http.createServer((request, response) => {
 });
 server.listen(port, host, () => console.log(`Apex overlay demo: http://${host}:${port}/`));
 setInterval(() => {
-  if (tick(state, Date.now())) publish();
+  if (!overstat.enabled && tick(state, Date.now())) publish();
 }, 150).unref();
+setInterval(() => { void overstat.poll(Date.now()); }, 1000).unref();
 setInterval(() => {
   for (const stream of streams) stream.write(': heartbeat\n\n');
 }, 10000).unref();

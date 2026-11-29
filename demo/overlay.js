@@ -40,10 +40,11 @@ function resultNode(tag, value, className) {
   return node;
 }
 
-function resultTable(rows, match) {
-  const table = resultNode('table', undefined, match ? 'match-results' : 'series-results');
+function resultTable(rows, match, adjustments) {
+  const table = resultNode('table', undefined, match ? `match-results${adjustments ? ' has-adjustments' : ''}` : 'series-results');
   const header = resultNode('tr');
-  const headings = match ? ['チーム', '着順', 'キル', '順位点', '獲得点'] : ['順位', 'チーム', '前戦まで', '今試合', '合計点'];
+  const headings = match ? ['チーム', '着順', 'キル', '順位点', ...(adjustments ? ['調整点'] : []), '獲得点']
+    : ['順位', 'チーム', '前戦まで', '今試合', '合計点'];
   for (const heading of headings) {
     const cell = resultNode('th', heading);
     cell.scope = 'col';
@@ -58,7 +59,10 @@ function resultTable(rows, match) {
     const marker = resultNode('i');
     marker.style.setProperty('--team-color', team.color);
     teamCell.append(marker, resultNode('strong', team.id), resultNode('span', team.name));
-    if (match) row.append(teamCell, resultNode('td', team.placement), resultNode('td', team.kills), resultNode('td', team.positionPoints));
+    if (match) {
+      row.append(teamCell, resultNode('td', team.placement), resultNode('td', team.kills), resultNode('td', team.positionPoints));
+      if (adjustments) row.append(resultNode('td', team.adjustment || '—'));
+    }
     else row.append(resultNode('td', team.rank), teamCell, resultNode('td', team.previousPoints), resultNode('td', team.matchPoints ?? '—'));
     row.append(resultNode('td', team.total, 'result-points'));
   }
@@ -71,19 +75,21 @@ function updateResult(results, selection) {
   const allRows = results[mode];
   const totalPages = Math.ceil(allRows.length / 20);
   const page = Math.min(Math.floor(selection.page), totalPages);
-  const key = `${results.matchNumber}/${mode}/${page}`;
+  const key = `${results.source?.id ?? 'demo'}/${results.matchNumber}/${mode}/${page}/${results.revision ?? ''}`;
   if (key === lastResult) return;
   lastResult = key;
   const pageRows = allRows.slice((page - 1) * 20, page * 20);
   const leftSize = pageRows.length > 10 ? Math.ceil(pageRows.length / 2) : pageRows.length;
   const tables = document.querySelector('#result-tables');
   tables.classList.toggle('single', leftSize === pageRows.length);
-  tables.replaceChildren(resultTable(pageRows.slice(0, leftSize), isMatch));
-  if (leftSize < pageRows.length) tables.append(resultTable(pageRows.slice(leftSize), isMatch));
+  const adjustments = isMatch && allRows.some(team => team.adjustment);
+  tables.replaceChildren(resultTable(pageRows.slice(0, leftSize), isMatch, adjustments));
+  if (leftSize < pageRows.length) tables.append(resultTable(pageRows.slice(leftSize), isMatch, adjustments));
 
   const leaders = isMatch ? [results.winner] : allRows.filter(team => team.rank === 1);
   const lead = leaders[0];
   const matchLabel = `MATCH ${String(results.matchNumber).padStart(2, '0')}`;
+  document.querySelector('.result-stage').textContent = results.source?.title || '大学対抗部門';
   document.querySelector('#result-title').textContent = isMatch ? '試合結果' : '総合順位';
   document.querySelector('#result-match').textContent = isMatch ? matchLabel : `${matchLabel} 終了時点`;
   document.querySelector('#result-map').textContent = isMatch ? results.map : `${allRows.length} チーム`;
@@ -92,7 +98,9 @@ function updateResult(results, selection) {
   document.querySelector('#result-lead-name').textContent = leaders.length === 1 ? lead.name : `${leaders.length}チーム`;
   document.querySelector('#result-lead-score-label').textContent = isMatch ? '獲得点' : '合計点';
   document.querySelector('#result-lead-score').textContent = lead.total;
-  document.querySelector('#result-caption').textContent = isMatch ? '獲得点 = キル点（1キル1点） + 順位点' : '合計点 = 前戦までの点数 + 今試合の獲得点';
+  document.querySelector('#result-caption').textContent = isMatch
+    ? `獲得点 = キル点（1キル${results.killPoint ?? 1}点） + 順位点${adjustments ? ' + 調整点' : ''}`
+    : '合計点 = 前戦までの点数 + 今試合の獲得点';
   document.querySelector('#result-pagination').textContent = totalPages > 1 ? `${page} / ${totalPages}` : '';
 }
 
@@ -134,15 +142,16 @@ function updateBoards(state) {
 }
 
 function renderOutput(state) {
-  const result = state.results && (previewResult || state.resultOnAir);
+  const resultData = previewResult ? state.results : state.programResults;
+  const result = resultData && (previewResult || state.resultOnAir);
   overlay.hidden = !!result;
   resultScreen.hidden = !result;
   if (result) {
-    updateResult(state.results, result);
+    updateResult(resultData, result);
     return;
   }
   lastResult = undefined;
-  ticker.hidden = !preview && !state.visible;
+  ticker.hidden = !!state.overstat?.enabled || (!preview && !state.visible);
   match.textContent = `MATCH ${String(state.matchNumber + Number(state.preparing)).padStart(2, '0')}`;
   tickerHeading.textContent = state.preparing ? '試合準備' : '順位速報';
   scope.textContent = state.preparing ? '' : state.mode === 'series' ? '総合暫定' : '試合暫定';

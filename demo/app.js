@@ -13,6 +13,7 @@ const adFile = item('ad-file');
 const times = new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 let state;
 const rosterControls = createRosterControls(item, send);
+const overstatControls = createOverstatControls(item, send);
 let connected = false;
 let pending = false;
 let readingAdImage = false;
@@ -64,6 +65,11 @@ function renderControls() {
   item('result-return').disabled = !working || !state?.resultOnAir;
   item('finish-demo').disabled = !working || state?.preparing || state?.finished;
   rosterControls.render(state, working);
+  overstatControls.render(state, working);
+  if (state?.overstat?.enabled) {
+    item('roster-intro').hidden = true;
+    item('lineup-form').hidden = true;
+  }
 }
 
 function renderResults() {
@@ -80,7 +86,8 @@ function renderResults() {
   item('result-preview').setAttribute('aria-pressed', String(previewingResult));
   const onAirLabel = state.resultOnAir?.mode === 'series' ? '総合順位' : '試合結果';
   const status = item('result-status');
-  status.textContent = state.resultOnAir ? `${onAirLabel}を送出中` : state.results ? '表示できます' : state.preparing ? '試合準備中' : '試合中';
+  status.textContent = state.resultOnAir ? `${onAirLabel}を送出中` : state.results ? '表示できます'
+    : state.overstat?.enabled ? '結果待ち' : state.preparing ? '試合準備中' : '試合中';
   status.classList.toggle('is-visible', !!state.resultOnAir);
   const selection = previewingResult ? { mode: resultMode, page: resultPage } : null;
   const key = selection ? `${selection.mode}/${selection.page}` : '';
@@ -126,18 +133,22 @@ function render() {
   renderControls();
   if (!state) return;
   renderResults();
+  const linked = !!state.overstat?.enabled;
+  for (const id of ['ticker-controls', 'simulation-panel', 'activity-panel', 'leaderboard-panel', 'finish-demo']) item(id).hidden = linked;
 
-  item('match-label').textContent = `MATCH ${String(state.matchNumber + Number(state.preparing)).padStart(2, '0')}`;
-  item('match-phase').textContent = state.preparing ? '試合準備中' : '模擬試合';
-  item('map-label').textContent = state.preparing ? state.nextMap : state.map;
-  feed.textContent = !connected ? '接続待ち' : previewingResult ? 'リザルトのプレビュー' : state.resultOnAir ? 'リザルト送出中' : state.visible ? '順位帯 ON' : '順位帯 OFF';
-  feed.parentElement.classList.toggle('is-ready', connected && !previewingResult && (state.visible || !!state.resultOnAir));
+  item('match-label').textContent = linked ? (state.results ? `GAME ${state.results.matchNumber}` : '')
+    : `MATCH ${String(state.matchNumber + Number(state.preparing)).padStart(2, '0')}`;
+  item('match-phase').textContent = linked ? 'Overstat連携' : state.preparing ? '試合準備中' : '模擬試合';
+  item('map-label').textContent = linked ? state.results?.map ?? '' : state.preparing ? state.nextMap : state.map;
+  feed.textContent = !connected ? '接続待ち' : previewingResult ? 'リザルトのプレビュー' : state.resultOnAir ? 'リザルト送出中'
+    : linked ? 'リザルト送出待ち' : state.visible ? '順位帯 ON' : '順位帯 OFF';
+  feed.parentElement.classList.toggle('is-ready', connected && !previewingResult && ((!linked && state.visible) || !!state.resultOnAir));
   feed.parentElement.classList.toggle('is-hidden', connected && !previewingResult && !state.resultOnAir && !state.visible);
   const showingResults = previewingResult || !!state.resultOnAir;
-  item('remaining-label').textContent = showingResults ? '試合終了後のリザルト' : state.preparing ? '試合準備中'
+  item('remaining-label').textContent = showingResults ? '試合終了後のリザルト' : linked ? 'Overstat連携' : state.preparing ? '試合準備中'
     : state.stale || !connected ? '更新停止' : state.finished ? '試合終了' : `${state.remaining} 部隊残存`;
-  item('page-label').textContent = showingResults || state.preparing ? '' : `${String(state.page).padStart(2, '0')} / ${String(state.totalPages).padStart(2, '0')}`;
-  item('pagination').style.visibility = showingResults || state.preparing ? 'hidden' : '';
+  item('page-label').textContent = showingResults || linked || state.preparing ? '' : `${String(state.page).padStart(2, '0')} / ${String(state.totalPages).padStart(2, '0')}`;
+  item('pagination').style.visibility = showingResults || linked || state.preparing ? 'hidden' : '';
   item('pagination').replaceChildren(...Array.from({ length: state.totalPages }, (_, index) => {
     const mark = element('span');
     mark.classList.toggle('current', index + 1 === state.page);
@@ -178,7 +189,7 @@ function render() {
 function updateProgress(now) {
   if (state) {
     const elapsed = state.paused ? 0 : now - receivedAt;
-    const ratio = state.preparing || previewingResult || state.resultOnAir ? 0 : Math.max(0, (state.msLeft - elapsed) / (state.interval * 1000));
+    const ratio = state.overstat?.enabled || state.preparing || previewingResult || state.resultOnAir ? 0 : Math.max(0, (state.msLeft - elapsed) / (state.interval * 1000));
     fill.style.transform = `scaleX(${ratio})`;
   }
   requestAnimationFrame(updateProgress);
@@ -187,7 +198,9 @@ requestAnimationFrame(updateProgress);
 
 async function send(type, fields = {}) {
   if (!connected || pending) return false;
-  const formErrors = { adBoard: 'ad-error', saveTeam: 'roster-error', startMatch: 'lineup-error' };
+  const formErrors = { adBoard: 'ad-error', saveTeam: 'roster-error', startMatch: 'lineup-error',
+    connectOverstat: 'overstat-action-error', stopOverstat: 'overstat-action-error', selectOverstat: 'overstat-action-error',
+    correctOverstat: 'overstat-correction-error' };
   const errorBox = item(formErrors[type] ?? 'error');
   errorBox.hidden = true;
   pending = true;

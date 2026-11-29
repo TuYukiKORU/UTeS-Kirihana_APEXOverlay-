@@ -41,11 +41,11 @@ function readRoster(filename, fallback) {
   }
 }
 
-function writeRoster(filename, roster) {
+function writeLocalJson(filename, data) {
   mkdirSync(path.dirname(filename), { recursive: true });
   const temporary = `${filename}.${process.pid}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(roster, null, 2)}\n`, 'utf8');
+  writeFileSync(temporary, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
   renameSync(temporary, filename);
 }
 
-module.exports = { upsertTeam, readRoster, writeRoster };
+module.exports = { upsertTeam, readRoster, writeLocalJson };

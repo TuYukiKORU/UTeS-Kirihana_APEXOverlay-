@@ -7,6 +7,7 @@
   <title>Apex 配信コントロール</title>
   <link rel="stylesheet" href="/app.css">
   <script src="/roster.js" defer></script>
+  <script src="/overstat-ui.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -25,7 +26,7 @@
         <h1>試合中の順位帯</h1>
         <p>順位速報・チーム紹介・広告の配信プレビュー</p>
       </div>
-      <div class="match-context"><span id="match-phase">模擬試合</span><strong id="match-label">MATCH 03</strong><span id="map-label">World’s Edge</span><a class="button roster-link" href="#roster">出場名簿 <span aria-hidden="true">↓</span></a></div>
+      <div class="match-context"><span id="match-phase">模擬試合</span><strong id="match-label">MATCH 03</strong><span id="map-label">World’s Edge</span><a class="button roster-link" href="#overstat">Overstat <span aria-hidden="true">↓</span></a><a class="button roster-link" href="#roster">出場名簿 <span aria-hidden="true">↓</span></a></div>
     </div>
     <p id="error" class="error" role="alert" hidden></p>
     <div class="dashboard">
@@ -40,6 +41,30 @@
           <span id="page-label" class="page-label">— / —</span>
         </div>
         <div class="rotation-track" aria-hidden="true"><div id="rotation-fill"></div></div>
+      </section>
+      <section id="overstat" class="panel overstat" aria-labelledby="overstat-title">
+        <div class="panel-heading"><h2 id="overstat-title">Overstat連携</h2><span id="overstat-status" class="board-state" role="status">未接続</span></div>
+        <div class="panel-body overstat-content">
+          <form id="overstat-form">
+            <label for="overstat-url">公開大会URL</label>
+            <div class="overstat-link-row"><input type="url" id="overstat-url" required maxlength="600" placeholder="https://overstat.gg/tournament/…" autocomplete="off"><button type="submit" id="overstat-connect" class="button primary-button">自動取得を開始</button></div>
+          </form>
+          <div class="overstat-fetch" id="overstat-fetch" hidden>
+            <span id="overstat-updated" class="muted"></span>
+            <div><button type="button" class="quiet-button" id="overstat-refresh">今すぐ取得</button><button type="button" class="quiet-button" id="overstat-stop">連携を停止</button></div>
+          </div>
+          <p id="overstat-error" class="board-error" role="alert" hidden></p>
+          <p id="overstat-action-error" class="board-error" role="alert" hidden></p>
+          <div class="overstat-match-row" id="overstat-match-row" hidden><label for="overstat-match">使用する試合結果</label><select id="overstat-match"></select></div>
+          <details id="overstat-corrections" class="roster-editor" hidden>
+            <summary>取り込んだ試合結果を訂正</summary>
+            <form id="overstat-correction-form">
+              <div class="overstat-table"><table><thead><tr><th scope="col">チーム</th><th scope="col">着順</th><th scope="col">キル</th><th scope="col">調整点</th></tr></thead><tbody id="overstat-rows"></tbody></table></div>
+              <div class="board-buttons"><button type="submit" class="button" id="overstat-save">訂正を保存</button><span id="overstat-saved" class="muted" role="status"></span></div>
+              <p id="overstat-correction-error" class="board-error" role="alert" hidden></p>
+            </form>
+          </details>
+        </div>
       </section>
       <section class="panel boards" aria-labelledby="boards-title">
         <div class="panel-heading"><h2 id="boards-title">チーム・広告ボード</h2></div>
@@ -98,7 +123,7 @@
         </div>
       </section>
       <aside class="sidebar" aria-label="配信と試合の操作">
-        <section class="panel controls" aria-labelledby="controls-title">
+        <section id="ticker-controls" class="panel controls" aria-labelledby="controls-title">
           <div class="panel-heading"><h2 id="controls-title">表示設定</h2><span id="rotation-status" class="rotation-status">接続中</span></div>
           <div class="panel-body">
             <fieldset>
@@ -137,7 +162,7 @@
             </div>
           </div>
         </section>
-        <section class="panel simulation" aria-labelledby="simulation-title">
+        <section id="simulation-panel" class="panel simulation" aria-labelledby="simulation-title">
           <div class="panel-heading"><h2 id="simulation-title">模擬試合</h2></div>
           <div class="panel-body">
             <button type="button" id="simulation" class="button primary-button"><span aria-hidden="true">▶</span> <span id="simulation-label">自動シミュレーション</span></button>
@@ -153,12 +178,12 @@
             </div>
           </div>
         </section>
-        <section class="panel activity" aria-labelledby="activity-title">
+        <section id="activity-panel" class="panel activity" aria-labelledby="activity-title">
           <div class="panel-heading"><h2 id="activity-title">イベント履歴</h2><button type="button" id="reset" class="quiet-button">デモをリセット</button></div>
           <ol id="events"></ol>
         </section>
       </aside>
-      <section class="panel leaderboard" aria-labelledby="leaderboard-title">
+      <section id="leaderboard-panel" class="panel leaderboard" aria-labelledby="leaderboard-title">
         <div class="panel-heading"><h2 id="leaderboard-title">暫定順位</h2><span id="leaderboard-count" class="muted">20チーム</span></div>
         <div class="table-scroll">
           <table>
