@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Apex 配信オーバーレイ</title>
+  <link rel="stylesheet" href="/overlay.css">
+  <script src="/overlay.js" defer></script>
+</head>
+<body>
+  <div class="preview-marker" aria-hidden="true">模擬映像</div>
+  <main id="overlay" hidden aria-label="配信用オーバーレイ">
+    <section id="ticker" class="ticker" aria-label="試合中の順位速報">
+      <div class="ticker-lead">
+        <strong id="ticker-heading">順位速報</strong>
+        <div class="ticker-meta"><span id="match"></span><span id="scope"></span></div>
+        <span id="status" class="status"></span>
+      </div>
+      <div id="cards" class="cards"></div>
+      <div id="waiting" class="waiting" hidden><strong>まもなく試合開始</strong><span id="waiting-map"></span></div>
+    </section>
+    <aside id="team-board" class="broadcast-board team-board" aria-label="チーム紹介" hidden>
+      <span class="board-label">チーム紹介</span>
+      <div class="board-body"><strong id="team-code"></strong><span id="team-name"></span></div>
+      <ul id="team-players" class="board-players" aria-label="出場選手"></ul>
+    </aside>
+    <aside id="ad-board" class="broadcast-board ad-board" aria-label="広告" hidden>
+      <span class="board-label">広告</span>
+      <div class="board-body">
+        <img id="ad-image" alt="広告画像" hidden>
+        <div id="ad-copy"><strong id="ad-title"></strong><span id="ad-detail"></span></div>
+      </div>
+    </aside>
+    <template id="card-template">
+      <article class="team-card">
+        <div class="rank"><span>順位</span><b></b></div>
+        <div class="team-name"><strong></strong><span></span></div>
+        <div class="stat kills"><span>キル</span><b></b></div>
+        <div class="stat placement"><span>順位点</span><b></b></div>
+        <div class="stat points"><span class="points-label"></span><b></b></div>
+      </article>
+    </template>
+  </main>
+</body>
+</html>
