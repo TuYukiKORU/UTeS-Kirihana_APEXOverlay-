@@ -232,8 +232,9 @@ const cascadeStep = 55;
 const swap = { distance: 28, outMs: 340, inDelay: 160, inMs: 460 };
 
 function slantedPolygon(left, right, top, bottom) {
-  const lean = (bottom - top) * cardSlope / 2;
-  return `M${left + lean} ${top}H${right + lean}L${right - lean} ${bottom}H${left - lean}Z`;
+  const slant = (bottom - top) * cardSlope;
+  // Keep the full text slot inside the mask at every height.
+  return `M${left} ${top}H${right + slant}L${right} ${bottom}H${left - slant}Z`;
 }
 
 function cardClip(width, height, progress) {
