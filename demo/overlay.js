@@ -6,6 +6,7 @@ const status = item('status');
 const resultScreen = item('result-screen');
 const resultRows = item('result-rows');
 const waitingScreen = item('waiting-screen');
+const slideScreen = item('slide-screen');
 const waitingCountdown = item('waiting-countdown');
 const waitingClock = item('waiting-clock');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -118,6 +119,32 @@ function tournamentLogo(logos, slot) {
   return key ? '/tournament-logo?slot=' + slot + '&v=' + encodeURIComponent(key) : null;
 }
 
+function mapImagePath(label) {
+  const keys = { 'World’s Edge': 'worldsedge', 'Storm Point': 'stormpoint', 'Olympus': 'olympus',
+    'E-District': 'edistrict', 'Broken Moon': 'brokenmoon', 'Kings Canyon': 'kingscanyon' };
+  const key = Object.hasOwn(keys, label) ? keys[label] : null;
+  return key ? `/map/${key}.${key === 'worldsedge' ? 'png' : 'webp'}` : null;
+}
+
+const scenicMapImages = {
+  '/map/stormpoint.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/common/articles/storm-point/updated/barometer-poi.jpg.adapt.1456w.jpg',
+  '/map/olympus.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/common/season-7-olympus/apex-blog-image-olympus-map-02-bonsai.jpg',
+  '/map/edistrict.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/common/articles/welcome-to-edistrict/humbert-labs.png.adapt.1920w.png',
+  '/map/brokenmoon.webp': 'https://p2.bahamut.com.tw/B/2KU/81/82b69472d41345bd42738fd7a71ix815.JPG',
+  '/map/kingscanyon.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/images/2020/05/apex-legends-screenshot-season5-bna-03-capacitor-before.png',
+};
+
+function setMapArtwork(picture, mapImage, setSource) {
+  if (picture.dataset.mapImage === (mapImage ?? '')) return;
+  picture.dataset.mapImage = mapImage ?? '';
+  const scenic = scenicMapImages[mapImage];
+  picture.onerror = scenic ? () => {
+    picture.onerror = null;
+    setSource(picture, mapImage);
+  } : null;
+  setSource(picture, scenic || mapImage);
+}
+
 function formatScore(score) {
   return String(Math.round(score * 10000) / 10000);
 }
@@ -173,15 +200,7 @@ function resultDesign(results, mode, page, ref, state) {
         picture.setAttribute(attribute, value);
       }
     }
-    const scenic = {
-      '/map/stormpoint.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/common/articles/storm-point/updated/barometer-poi.jpg.adapt.1456w.jpg',
-      '/map/olympus.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/common/season-7-olympus/apex-blog-image-olympus-map-02-bonsai.jpg',
-      '/map/edistrict.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/common/articles/welcome-to-edistrict/humbert-labs.png.adapt.1920w.png',
-      '/map/brokenmoon.webp': 'https://p2.bahamut.com.tw/B/2KU/81/82b69472d41345bd42738fd7a71ix815.JPG',
-      '/map/kingscanyon.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/images/2020/05/apex-legends-screenshot-season5-bna-03-capacitor-before.png',
-    };
-    if (scenic[mapImage]) picture.addEventListener('error', () => setDesignImage(picture, mapImage), { once: true });
-    setDesignImage(picture, scenic[mapImage] || mapImage);
+    setMapArtwork(picture, mapImage, setDesignImage);
     setDesignText(name.fields.map, mapLabel.toLocaleUpperCase());
     mapPanel.append(art.root, name.root);
   }
@@ -487,16 +506,41 @@ function updateClock() {
   if (waitingClock.textContent !== text) waitingClock.textContent = text;
 }
 
-function updateWaiting(settings) {
-  const { tournament, division, message, nextMatch, map, endsAt } = settings;
-  const labels = { 'waiting-event-name': tournament, 'waiting-division-name': division,
-    'waiting-match-number': nextMatch && 'MATCH ' + nextMatch.padStart(2, '0'), 'waiting-next-map': map };
+function updateSlides(slides, profile, title, interval) {
+  const valid = /^[A-Za-z0-9_-]{1,100}$/.test(profile ?? '');
+  slides.hidden = !valid;
+  if (!valid) {
+    if (slides.firstElementChild) slides.replaceChildren();
+    return;
+  }
+
+  const url = new URL('https://accup-slides.kirihana.com/view');
+  url.searchParams.set('profile', profile);
+  if (interval) url.searchParams.set('interval', interval);
+  if (slides.firstElementChild?.src === url.href) return;
+
+  const frame = document.createElement('iframe');
+  frame.title = title;
+  if (!preview || interval) frame.allow = 'autoplay';
+  frame.src = url.href;
+  slides.replaceChildren(frame);
+}
+
+function updateWaiting(settings, logos) {
+  const { tournament, division, message, nextMatchName, map, slideProfile, hashtag = '', endsAt } = settings;
+  const labels = { 'waiting-event-name': tournament, 'waiting-division-name': division, 'waiting-progress': message,
+    'waiting-match-name': nextMatchName, 'waiting-next-map': map, 'waiting-hashtag': hashtag };
   for (const [id, value] of Object.entries(labels)) {
     item(id).textContent = value;
     item(id).hidden = !value;
   }
-  item('waiting-progress').textContent = message || '次の試合を準備中です';
-  item('waiting-next').hidden = !nextMatch && !map;
+  item('waiting-next').hidden = !nextMatchName && !map;
+  setMapArtwork(item('waiting-map-image'), mapImagePath(map), setImage);
+  const slot = ['wide-white', 'square-white', 'wide-black', 'square-black'].find(variant => logos[variant]);
+  const logo = item('waiting-logo');
+  setImage(logo, tournamentLogo(logos, slot));
+  logo.classList.toggle('on-light', slot?.endsWith('-black') ?? false);
+  updateSlides(item('waiting-slides'), slideProfile, '待機スライド', '10');
   waitingEndsAt = endsAt;
   waitingCountdown.hidden = !endsAt;
   updateClock();
@@ -553,17 +597,19 @@ function updateGame(state) {
 }
 
 const crossfadeMs = 500;
-const sceneElement = scene => ({ game: overlay, match: resultScreen, series: resultScreen, waiting: waitingScreen })[scene];
+const sceneElement = scene => ({ game: overlay, match: resultScreen, series: resultScreen, waiting: waitingScreen, slide: slideScreen })[scene];
 
 function startCrossfade(nextScene) {
   for (const ghost of document.querySelectorAll('.scene-ghost')) ghost.remove();
-  for (const element of [overlay, resultScreen, waitingScreen]) {
+  for (const element of [overlay, resultScreen, waitingScreen, slideScreen]) {
     for (const effect of element.getAnimations()) if (effect.id === 'scene-fade') effect.cancel();
   }
   const outgoing = sceneElement(lastScene);
   if (outgoing && !outgoing.hidden) {
     // Freeze the outgoing scene as a copy so it can fade out even when the next scene reuses the same element.
     const ghost = outgoing.cloneNode(true);
+    // A cloned iframe would start a second slideshow during the fade.
+    ghost.querySelector('iframe')?.remove();
     // Give the copy its own ids so SVG url(#…) references do not point into the now hidden original.
     // HTML ids stay (CSS uses them; the original comes first, so getElementById still finds it).
     const ids = new Set([...ghost.querySelectorAll('svg [id]')].map(element => element.id));
@@ -606,10 +652,9 @@ function renderOutput(state) {
     const applyDraft = entry => {
       const draft = entry && previewDraft.matches?.[entry.key];
       if (!draft) return entry;
-      const names = { 'World’s Edge': 'worldsedge', 'Storm Point': 'stormpoint', 'Olympus': 'olympus', 'E-District': 'edistrict', 'Broken Moon': 'brokenmoon', 'Kings Canyon': 'kingscanyon' };
       const map = draft.map;
       return { ...entry, matchLabel: draft.match || entry.defaultMatchLabel, mapLabel: map || entry.autoMapLabel,
-        mapImage: map ? `/map/${names[map]}.${names[map] === 'worldsedge' ? 'png' : 'webp'}` : entry.autoMapImage };
+        mapImage: map ? mapImagePath(map) : entry.autoMapImage };
     };
     state = { ...state, presentation: { ...state.presentation, live: applyDraft(state.presentation.live) } };
     if (state.results) state.results = { ...state.results, broadcast: { ...applyDraft(state.results.broadcast), day: previewDraft.day } };
@@ -618,7 +663,7 @@ function renderOutput(state) {
   const { scene } = selection;
   const results = preview ? previewPlayback?.results ?? state.results : state.programResults;
   const showingResult = (scene === 'match' || scene === 'series') && !!results;
-  const visibleScene = showingResult ? scene : scene === 'game' || scene === 'waiting' ? scene : 'none';
+  const visibleScene = sceneElement(scene) && (!['match', 'series'].includes(scene) || showingResult) ? scene : 'none';
   const transferPlayback = preview ? previewPlayback?.transition : selection.transition;
   // Match → series keeps its own score-transfer animation; every other scene change crossfades.
   if (lastScene && lastScene !== visibleScene && !(lastScene === 'match' && visibleScene === 'series' && transferPlayback)) {
@@ -628,11 +673,12 @@ function renderOutput(state) {
   overlay.hidden = scene !== 'game';
   resultScreen.hidden = !showingResult;
   waitingScreen.hidden = scene !== 'waiting';
+  updateSlides(slideScreen, scene === 'slide' ? selection.slideProfile : '', 'ACCUP Slides');
   if (showingResult) renderResult(state, results, selection);
   else {
     resultKey = undefined;
     resultEntry = undefined;
-    if (scene === 'waiting') updateWaiting(selection.waiting);
+    if (scene === 'waiting') updateWaiting(selection.waiting, state.tournamentLogos);
     if (scene === 'game') updateGame(state);
   }
 }
@@ -641,7 +687,7 @@ if (preview) {
   window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'scene-preview') return;
     const selection = event.data.selection;
-    if (!selection || !['game', 'match', 'series', 'waiting'].includes(selection.scene)) return;
+    if (!selection || !['game', 'match', 'series', 'waiting', 'slide'].includes(selection.scene)) return;
     previewSelection = selection;
     previewDraft = event.data.draft;
     const playback = event.data.playback;

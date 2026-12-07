@@ -61,6 +61,7 @@
               <button type="button" class="button" data-scene="match" aria-pressed="false" disabled>試合結果</button>
               <button type="button" class="button" data-scene="series" aria-pressed="false" disabled>総合順位</button>
               <button type="button" class="button" data-scene="waiting" aria-pressed="false">待機</button>
+              <button type="button" class="button" data-scene="slide" aria-pressed="false">スライド</button>
             </div>
             <div id="result-page-row" class="inline-field" hidden><label for="result-page">リザルトのページ</label><select id="result-page"></select></div>
             <form id="presentation-form" class="sub-section">
@@ -78,15 +79,21 @@
               <legend class="sub-legend">待機シーン</legend>
               <p class="info-line"><span>大会名</span><strong id="waiting-tournament-label">未設定</strong><span>部門名</span><strong id="waiting-division-label">未設定</strong><button type="button" class="link-button" data-goto="tournament">大会情報を編集 <span aria-hidden="true">→</span></button></p>
               <div class="form-grid">
-                <label class="field span-all">進行メッセージ<input id="waiting-message" type="text" maxlength="100" placeholder="次の試合を準備中です"></label>
-                <label class="field">次の試合番号<input id="waiting-nextMatch" type="text" maxlength="16" inputmode="numeric"></label>
+                <label class="field span-all">進行メッセージ（任意）<input id="waiting-message" type="text" maxlength="100"></label>
+                <label class="field">次のMATCH名<input id="waiting-nextMatchName" type="text" maxlength="64" placeholder="決勝 第4試合"></label>
                 <label class="field">マップ<select id="waiting-map"><option value="">未指定</option><option>World’s Edge</option><option>Storm Point</option><option>Olympus</option><option>E-District</option><option>Broken Moon</option><option>Kings Canyon</option></select></label>
+                <label class="field">ACCUP Slides プロファイル名<input id="waiting-slideProfile" type="text" maxlength="100" pattern="[A-Za-z0-9_\-]+" title="半角英数字、ハイフン、アンダースコア" spellcheck="false"></label>
+                <label class="field">大会用ハッシュタグ<input id="waiting-hashtag" type="text" maxlength="64" placeholder="#大会名"></label>
               </div>
               <div class="action-row">
                 <label class="field compact">カウントダウン（秒）<input id="waiting-duration" type="number" min="1" max="5999" value="300" required></label>
                 <button type="button" class="button" id="start-wait-clock">プレビューで開始</button>
                 <button type="button" class="button" id="stop-wait-clock" disabled>停止</button>
               </div>
+            </fieldset>
+            <fieldset id="slide-editor" class="sub-section" hidden>
+              <legend class="sub-legend">スライド</legend>
+              <label class="field">ACCUP Slides プロファイル名<input id="slide-profile" type="text" maxlength="100" pattern="[A-Za-z0-9_\-]+" title="半角英数字、ハイフン、アンダースコア" spellcheck="false"></label>
             </fieldset>
             <div id="preview-background-controls" class="sub-section">
               <div class="sub-heading"><h3>プレビュー背景</h3><span class="muted">OBSには出力されません</span></div>

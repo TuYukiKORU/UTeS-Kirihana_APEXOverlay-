@@ -30,18 +30,32 @@
     <div id="result-rows" class="result-rows" aria-live="off"></div>
     <footer class="result-footer"><span id="result-pagination" hidden></span><div id="result-legend"></div></footer>
   </section>
-  <section id="waiting-screen" class="waiting-screen" aria-labelledby="waiting-heading" hidden>
-    <div class="waiting-event"><strong id="waiting-event-name" hidden></strong><span id="waiting-division-name" hidden></span></div>
-    <div class="waiting-center">
-      <h1 id="waiting-heading">待機中</h1>
-      <p id="waiting-progress">次の試合を準備中です</p>
-      <div id="waiting-countdown" class="waiting-countdown" hidden>
-        <span>再開まで</span><strong id="waiting-clock" role="timer"></strong>
+  <section id="waiting-screen" class="waiting-screen" aria-label="待機シーン" hidden>
+    <div class="waiting-main">
+      <header class="waiting-event">
+        <strong id="waiting-event-name" hidden></strong><span id="waiting-division-name" hidden></span>
+      </header>
+      <div class="waiting-status">
+        <p id="waiting-progress" hidden></p>
+        <div id="waiting-countdown" class="waiting-countdown" hidden>
+          <strong id="waiting-clock" role="timer"></strong>
+        </div>
+      </div>
+      <div id="waiting-next" class="waiting-next" hidden>
+        <img id="waiting-map-image" class="waiting-map-image" alt="" hidden>
+        <div class="waiting-next-labels">
+          <span>NEXT&gt;&gt;&gt;</span>
+          <strong id="waiting-match-name" hidden></strong>
+          <span id="waiting-next-map" hidden></span>
+        </div>
       </div>
     </div>
-    <div id="waiting-next" class="waiting-next" hidden>
-      <span>次の試合</span><strong id="waiting-match-number" hidden></strong><span id="waiting-next-map" hidden></span>
+    <div class="waiting-media">
+      <img id="waiting-logo" class="waiting-logo" alt="大会ロゴ" hidden>
+      <div id="waiting-slides" class="waiting-slides" hidden></div>
+      <p id="waiting-hashtag" class="waiting-hashtag" hidden></p>
     </div>
   </section>
+  <section id="slide-screen" class="slide-screen" aria-label="スライド" hidden></section>
 </body>
 </html>

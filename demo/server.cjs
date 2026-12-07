@@ -20,6 +20,7 @@ const files = new Map([
   ['/overlay.js', ['overlay.js', 'text/javascript; charset=utf-8']],
   ['/broadcast-design.js', ['broadcast-design.js', 'text/javascript; charset=utf-8']],
   ['/arena.png', ['arena.png', 'image/png']],
+  ['/assets/waiting-background.png', ['assets/waiting-background.png', 'image/png']],
 ]);
 const streams = new Set();
 const maxImageBytes = 2 * 1024 * 1024;
@@ -39,7 +40,7 @@ const adImagePath = process.env.APEX_AD_IMAGE_PATH || path.join(__dirname, '.dat
 const storedPresentation = readSetting(presentationPath, {});
 const storedText = (key, limit) => typeof storedPresentation[key] === 'string' ? storedPresentation[key].slice(0, limit) : '';
 let presentation = { day: storedText('day', 64), tournament: storedText('tournament', 64), division: storedText('division', 48),
-  matches: storedPresentation.matches ?? {} };
+  slideProfile: storedText('slideProfile', 100), matches: storedPresentation.matches ?? {} };
 let ads = loadAds();
 let program = { scene: 'game' };
 // Assets as they were when the scene was last published. On-air output uses these, so editing
@@ -74,8 +75,9 @@ function logoKeys(logos) {
   return Object.fromEntries(Object.entries(logos).map(([slot, logo]) => [slot, logo.key]));
 }
 
-function applyPresentationDraft(draft) {
-  if (draft === undefined) return;
+function applyPresentationDraft(draft, slideProfile = presentation.slideProfile) {
+  if (draft === undefined && slideProfile === presentation.slideProfile) return;
+  if (draft === undefined) draft = { day: presentation.day, matches: {} };
   const invalid = () => new Error('表示名の入力内容を確認してください。');
   if (!draft || typeof draft !== 'object' || typeof draft.day !== 'string' || draft.day.trim().length > 64
     || !draft.matches || typeof draft.matches !== 'object') throw invalid();
@@ -87,7 +89,7 @@ function applyPresentationDraft(draft) {
       || entry.match.trim().length > 48 || entry.map.trim().length > 64) throw invalid();
     matches[key] = { match: entry.match.trim(), map: entry.map.trim() };
   }
-  const next = { ...presentation, day: draft.day.trim(), matches };
+  const next = { ...presentation, day: draft.day.trim(), slideProfile, matches };
   writeLocalJson(presentationPath, next);
   presentation = next;
 }
@@ -183,12 +185,19 @@ function broadcastState() {
   const { boards } = manual;
   return { ...manual, roster, teams, boards, adImages: ads.images.map(image => image.key), adIntervalSec: ads.intervalSec, liveStandings, tournamentLogos: logoKeys(tournamentLogos), presentation: { day: presentation.day, tournament: presentation.tournament, division: presentation.division, live, result },
     previewBackgroundKey: previewBackground?.key ?? null, overstat: status, results: availableResults, resultRef: resultReference(availableResults),
-    resultTransitionTiming, program: published,
+    resultTransitionTiming, slideProfile: presentation.slideProfile, program: published,
     resultOnAir: programResults ? { mode: program.scene, page: program.page } : null, programResults: programResults ?? null };
 }
 
 function resultReference(results) {
   return results ? createHash('sha256').update(JSON.stringify(results)).digest('base64url') : null;
+}
+
+function readSlideProfile(profile) {
+  if (typeof profile !== 'string' || !/^[A-Za-z0-9_-]{0,100}$/.test(profile)) {
+    throw new Error('ACCUP Slidesのプロファイル名は半角英数字、ハイフン、アンダースコアで入力してください。');
+  }
+  return profile;
 }
 
 function readWaiting(waiting, now) {
@@ -197,11 +206,17 @@ function readWaiting(waiting, now) {
     throw new Error('カウントダウンの設定を確認してください。');
   }
   const fields = {};
-  for (const [key, limit] of [['tournament', 64], ['division', 48], ['message', 100], ['nextMatch', 16], ['map', 48]]) {
-    const value = waiting[key];
+  for (const [key, limit] of [['tournament', 64], ['division', 48], ['message', 100], ['nextMatchName', 64], ['map', 48], ['slideProfile', 100], ['hashtag', 64]]) {
+    let value = waiting[key];
+    if (value === undefined && key === 'nextMatchName' && typeof waiting.nextMatch === 'string' && waiting.nextMatch.length <= 16) {
+      const number = waiting.nextMatch.trim();
+      value = number ? `MATCH ${number.padStart(2, '0')}` : '';
+    }
+    if (value === undefined && (key === 'slideProfile' || key === 'hashtag')) value = '';
     if (typeof value !== 'string' || value.length > limit) throw new Error('待機画面の入力内容を確認してください。');
     fields[key] = value.trim();
   }
+  readSlideProfile(fields.slideProfile);
   return { ...fields, endsAt: waiting.endsAt };
 }
 
@@ -212,7 +227,11 @@ function setProgram(action, now) {
     return;
   }
   if (scene === 'waiting') {
-    program = { scene, waiting: readWaiting(action.waiting, now) };
+    program = { scene, waiting: action.waiting };
+    return;
+  }
+  if (scene === 'slide') {
+    program = { scene, slideProfile: action.slideProfile };
     return;
   }
   if (!['match', 'series'].includes(scene)) throw new Error('送出するシーンを選んでください。');
@@ -413,8 +432,11 @@ async function handle(request, response) {
         return json(response, 200, { ok: true });
       }
       if (['publishScene', 'sendResult', 'hideResult'].includes(action?.type)) {
-        const selection = action.type === 'sendResult' ? { scene: action.mode, page: action.page }
+        let selection = action.type === 'sendResult' ? { scene: action.mode, page: action.page }
           : action.type === 'hideResult' ? { scene: 'game' } : action;
+        const now = Date.now();
+        if (selection.scene === 'waiting') selection = { ...selection, waiting: readWaiting(selection.waiting, now) };
+        if (selection.scene === 'slide') selection = { ...selection, slideProfile: readSlideProfile(selection.slideProfile) };
         if (action.type === 'publishScene' && ['match', 'series'].includes(action.scene)) {
           // Check the reference against the results the preview showed, before the new names change it.
           const ref = resultReference(broadcastResults().availableResults);
@@ -422,13 +444,13 @@ async function handle(request, response) {
         }
         if (action.type === 'publishScene') {
           try {
-            applyPresentationDraft(action.presentation);
+            applyPresentationDraft(action.presentation, selection.scene === 'slide' ? selection.slideProfile : undefined);
           } catch (error) {
             if (error.code) { console.error(error.message); return json(response, 500, { error: '表示名を保存できませんでした。' }); }
             throw error;
           }
         }
-        setProgram({ ...selection, resultRef: undefined }, Date.now());
+        setProgram({ ...selection, resultRef: undefined }, now);
         snapshotProgramAssets();
         publish();
         return json(response, 200, { ok: true });

@@ -2,7 +2,8 @@ const item = id => document.getElementById(id);
 const modeInputs = [...document.querySelectorAll('input[name="mode"]')];
 const sceneButtons = [...document.querySelectorAll('[data-scene]')];
 const sceneLabels = Object.fromEntries(sceneButtons.map(button => [button.dataset.scene, button.textContent]));
-const waitingInputs = Object.fromEntries(['message', 'nextMatch', 'map'].map(key => [key, item(`waiting-${key}`)]));
+const waitingInputs = Object.fromEntries(['message', 'nextMatchName', 'map', 'slideProfile', 'hashtag'].map(key => [key, item(`waiting-${key}`)]));
+const slideProfile = item('slide-profile');
 const infoInputs = { tournament: item('info-tournament'), division: item('info-division') };
 let infoKey;
 const waitingDuration = item('waiting-duration');
@@ -89,6 +90,7 @@ function renderControls() {
   }
   item('result-page').disabled = !state?.results || pending;
   item('waiting-editor').disabled = !state || pending;
+  item('slide-editor').disabled = !state || pending;
   item('stop-wait-clock').disabled = !waitingEndsAt;
   const canPublish = state && (!isResult(previewScene) || state.results?.[previewScene]?.length);
   item('publish-scene').disabled = !working || !canPublish || !hasSceneChanges();
@@ -152,7 +154,7 @@ function initializeWaiting() {
   if (waitingInitialized) return;
   const published = state.program.waiting;
   const linked = state.overstat?.enabled;
-  const defaults = linked ? {} : { nextMatch: String(state.matchNumber + 1), map: state.nextMap };
+  const defaults = linked ? {} : { nextMatchName: `MATCH ${String(state.matchNumber + 1).padStart(2, '0')}`, map: state.nextMap };
   for (const [key, input] of Object.entries(waitingInputs)) input.value = ((published ?? defaults)[key] ?? '').slice(0, input.maxLength > 0 ? input.maxLength : 64);
   waitingEndsAt = published?.endsAt ?? 0;
   waitingInitialized = true;
@@ -161,6 +163,7 @@ function initializeWaiting() {
 function sceneSelection() {
   if (isResult(previewScene)) return { scene: previewScene, page: resultPage, resultRef: state.resultRef };
   if (previewScene === 'waiting') return { scene: previewScene, waiting: waitingDraft() };
+  if (previewScene === 'slide') return { scene: previewScene, slideProfile: slideProfile.value.trim() };
   return { scene: previewScene };
 }
 
@@ -200,6 +203,7 @@ function hasSceneChanges() {
   if (program.roster && JSON.stringify(program.roster) !== JSON.stringify(state.roster)) return true;
   if (previewScene === 'game' && program.presentation && JSON.stringify(program.presentation) !== JSON.stringify(state.presentation.live)) return true;
   if (previewScene === 'waiting') return JSON.stringify(waitingDraft()) !== JSON.stringify(program.waiting);
+  if (previewScene === 'slide') return slideProfile.value.trim() !== program.slideProfile;
   return isResult(previewScene) && (resultPage !== program.page || state.resultRef !== program.resultRef);
 }
 
@@ -214,6 +218,7 @@ function renderScene() {
   pageSelect.value = String(resultPage);
   for (const button of sceneButtons) button.setAttribute('aria-pressed', String(button.dataset.scene === previewScene));
   item('waiting-editor').hidden = previewScene !== 'waiting';
+  item('slide-editor').hidden = previewScene !== 'slide';
   item('preview-background-controls').hidden = previewScene !== 'game';
   item('on-air-scene').textContent = sceneLabels[state.program.scene];
   item('scene-status').textContent = !connected ? '再接続中' : hasSceneChanges() ? '未反映' : '反映済み';
@@ -473,6 +478,8 @@ item('result-page').addEventListener('change', event => {
 item('finish-demo').addEventListener('click', () => send('finishDemo'));
 item('publish-scene').addEventListener('click', async () => {
   if (pending) return;
+  if (previewScene === 'waiting' && !waitingInputs.slideProfile.reportValidity()) return;
+  if (previewScene === 'slide' && !slideProfile.reportValidity()) return;
   const names = namesPayload();
   const sentDrafts = JSON.stringify(nameDrafts);
   if (await send('publishScene', { ...sceneSelection(), presentation: names }) && JSON.stringify(nameDrafts) === sentDrafts) {
@@ -482,6 +489,7 @@ item('publish-scene').addEventListener('click', async () => {
   render();
 });
 item('waiting-editor').addEventListener('input', render);
+slideProfile.addEventListener('input', render);
 item('start-wait-clock').addEventListener('click', () => {
   if (!waitingDuration.reportValidity()) return;
   waitingEndsAt = Date.now() + waitingDuration.valueAsNumber * 1000;
@@ -749,6 +757,7 @@ function connect() {
     state = JSON.parse(event.data);
     if (first) {
       const { scene, page } = state.program;
+      slideProfile.value = state.slideProfile ?? '';
       if (!isResult(scene) || state.results) {
         previewScene = scene;
         resultPage = page ?? 1;
