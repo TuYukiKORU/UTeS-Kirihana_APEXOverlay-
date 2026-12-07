@@ -7,6 +7,7 @@ const resultScreen = item('result-screen');
 const resultRows = item('result-rows');
 const waitingScreen = item('waiting-screen');
 const slideScreen = item('slide-screen');
+const programPlayer = preview ? null : createBgmPlayer();
 const waitingCountdown = item('waiting-countdown');
 const waitingClock = item('waiting-clock');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -674,6 +675,7 @@ function renderOutput(state) {
   resultScreen.hidden = !showingResult;
   waitingScreen.hidden = scene !== 'waiting';
   updateSlides(slideScreen, scene === 'slide' ? selection.slideProfile : '', 'ACCUP Slides');
+  if (programPlayer?.select(visibleScene === 'none' ? null : selection.bgmTrack ?? null)) playProgramBgm();
   if (showingResult) renderResult(state, results, selection);
   else {
     resultKey = undefined;
@@ -696,6 +698,17 @@ if (preview) {
   });
 }
 
+function playProgramBgm() {
+  programPlayer.play().catch(error => {
+    if (error.name !== 'NotAllowedError' && error.name !== 'AbortError') console.warn('BGMを再生できませんでした。', error);
+  });
+}
+
+if (programPlayer) {
+  window.addEventListener('pointerdown', playProgramBgm);
+  window.addEventListener('keydown', playProgramBgm);
+}
+
 setInterval(() => {
   updateClock();
   if (!overlay.hidden && currentState?.overstat.enabled &&
@@ -711,7 +724,10 @@ function connect() {
   };
   stream.onerror = () => showStatus(true);
 }
-window.addEventListener('pagehide', () => stream?.close());
+window.addEventListener('pagehide', () => {
+  stream?.close();
+  programPlayer?.stop();
+});
 window.addEventListener('pageshow', event => { if (event.persisted && stream) connect(); });
 loadBroadcastDesign().then(() => {
   setupGame();

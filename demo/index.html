@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/app.css">
   <script src="/roster.js" defer></script>
   <script src="/overstat-ui.js" defer></script>
+  <script src="/bgm.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -26,6 +27,7 @@
         <button type="button" role="tab" id="tab-live" data-view="live" aria-controls="view-live" aria-selected="true">配信操作</button>
         <button type="button" role="tab" id="tab-teams" data-view="teams" aria-controls="view-teams" aria-selected="false" tabindex="-1">チーム登録 <span id="tab-teams-count" class="tab-count"></span></button>
         <button type="button" role="tab" id="tab-tournament" data-view="tournament" aria-controls="view-tournament" aria-selected="false" tabindex="-1">大会・スポンサー</button>
+        <button type="button" role="tab" id="tab-bgm" data-view="bgm" aria-controls="view-bgm" aria-selected="false" tabindex="-1">BGM</button>
       </nav>
       <section class="publish-control" aria-label="シーンの送出">
         <div class="publish-status" role="status"><span class="badge is-live">本番</span><strong id="on-air-scene">接続待ち</strong><span id="scene-status"></span></div>
@@ -369,6 +371,31 @@
           </div>
         </section>
       </div>
+    </div>
+    <div id="view-bgm" class="view" role="tabpanel" aria-labelledby="tab-bgm" hidden>
+      <div class="page-heading"><h1>BGM</h1></div>
+      <section class="panel" aria-labelledby="bgm-title">
+        <div class="panel-heading"><h2 id="bgm-title">シーン別BGM</h2></div>
+        <div class="panel-body">
+          <div class="file-picker">
+            <label for="bgm-file" class="button">音源を登録</label>
+            <input type="file" id="bgm-file" accept=".mp3,.wav,.ogg,.m4a" aria-describedby="bgm-file-status" disabled>
+            <span id="bgm-file-status" class="file-name" role="status">MP3 / WAV / OGG / M4A · 100 MiBまで</span>
+          </div>
+          <p class="hint field-note">「本番へ反映」でOBSの再生に適用します。音量はOBSの音声ミキサーで調整できます。</p>
+          <div class="form-grid">
+            <label class="field">スライド<select data-bgm-group="slide" disabled><option value="">音楽なし</option></select></label>
+            <label class="field">待機<select data-bgm-group="waiting" disabled><option value="">音楽なし</option></select></label>
+            <label class="field">試合結果・総合順位<select data-bgm-group="results" disabled><option value="">音楽なし</option></select></label>
+          </div>
+          <div class="action-row">
+            <label class="field">試聴する音源<select id="bgm-audition" disabled><option value="">音源を選択</option></select></label>
+            <button type="button" class="button" id="play-bgm" disabled>試聴</button>
+            <button type="button" class="button" id="stop-bgm" disabled>停止</button>
+          </div>
+          <p id="bgm-error" class="board-error" role="alert" hidden></p>
+        </div>
+      </section>
     </div>
   </main>
 </body>

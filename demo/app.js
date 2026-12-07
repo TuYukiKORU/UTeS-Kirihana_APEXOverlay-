@@ -4,6 +4,13 @@ const sceneButtons = [...document.querySelectorAll('[data-scene]')];
 const sceneLabels = Object.fromEntries(sceneButtons.map(button => [button.dataset.scene, button.textContent]));
 const waitingInputs = Object.fromEntries(['message', 'nextMatchName', 'map', 'slideProfile', 'hashtag'].map(key => [key, item(`waiting-${key}`)]));
 const slideProfile = item('slide-profile');
+const bgmFile = item('bgm-file');
+const bgmGroups = [...document.querySelectorAll('[data-bgm-group]')];
+const bgmAudition = item('bgm-audition');
+const auditionPlayer = createBgmPlayer();
+let bgmListKey;
+let bgmAuditionId = '';
+let auditioning = false;
 const infoInputs = { tournament: item('info-tournament'), division: item('info-division') };
 let infoKey;
 const waitingDuration = item('waiting-duration');
@@ -35,6 +42,7 @@ let pending = false;
 let readingAdImage = false;
 let readingPreviewBackground = false;
 let readingLogo = false;
+let uploadingBgm = false;
 let previewScene = 'game';
 let resultPage = 1;
 let waitingInitialized = false;
@@ -66,8 +74,41 @@ function renderStandings() {
   item('standings').replaceChildren(...rows);
 }
 
+function renderBgmControls(working) {
+  const tracks = state?.bgm.tracks ?? [];
+  const listKey = JSON.stringify(tracks);
+  if (listKey !== bgmListKey) {
+    bgmListKey = listKey;
+    for (const input of [...bgmGroups, bgmAudition]) {
+      const label = input === bgmAudition ? '音源を選択' : '音楽なし';
+      input.replaceChildren(new Option(label, ''), ...tracks.map(track => new Option(track.name, track.id)));
+    }
+  }
+  for (const input of bgmGroups) {
+    input.disabled = !working || !tracks.length;
+    input.value = state?.bgm.assignments[input.dataset.bgmGroup] ?? '';
+  }
+  bgmFile.disabled = !working;
+  bgmAudition.value = bgmAuditionId;
+  bgmAudition.disabled = !tracks.length || uploadingBgm;
+  item('play-bgm').disabled = !bgmAudition.value || auditioning;
+  item('stop-bgm').disabled = !auditioning;
+}
+
+function showBgmError(message) {
+  const error = item('bgm-error');
+  error.textContent = message;
+  error.hidden = !message;
+}
+
+function stopAudition() {
+  auditionPlayer.stop();
+  auditioning = false;
+  renderControls();
+}
+
 function renderControls() {
-  const working = connected && !pending && !readingAdImage && !readingLogo && !readingPreviewBackground && !!state;
+  const working = connected && !pending && !readingAdImage && !readingLogo && !readingPreviewBackground && !uploadingBgm && !!state;
   const available = working && !state?.preparing && !state?.finished && !state?.stale;
   for (const id of ['visibility', 'newMatch', 'reset']) item(id).disabled = !working;
   for (const id of ['pause', 'next', 'signal']) item(id).disabled = !working || state?.preparing;
@@ -92,6 +133,7 @@ function renderControls() {
   item('waiting-editor').disabled = !state || pending;
   item('slide-editor').disabled = !state || pending;
   item('stop-wait-clock').disabled = !waitingEndsAt;
+  renderBgmControls(working);
   const canPublish = state && (!isResult(previewScene) || state.results?.[previewScene]?.length);
   item('publish-scene').disabled = !working || !canPublish || !hasSceneChanges();
   item('finish-demo').disabled = !working || state?.preparing || state?.finished;
@@ -199,6 +241,7 @@ function hasSceneChanges() {
   const { program } = state;
   if (previewScene !== program.scene) return true;
   if (namesDirty()) return true;
+  if (bgmGroups.some(input => state.bgm.assignments[input.dataset.bgmGroup] !== state.programBgm[input.dataset.bgmGroup])) return true;
   if (JSON.stringify(program.logos ?? {}) !== JSON.stringify(state.tournamentLogos ?? {})) return true;
   if (program.roster && JSON.stringify(program.roster) !== JSON.stringify(state.roster)) return true;
   if (previewScene === 'game' && program.presentation && JSON.stringify(program.presentation) !== JSON.stringify(state.presentation.live)) return true;
@@ -417,7 +460,7 @@ async function send(type, fields = {}) {
   const formErrors = { adBoard: 'ad-error', addAdImage: 'sponsor-error', replaceAdImage: 'sponsor-error', removeAdImage: 'sponsor-error', saveAdInterval: 'sponsor-error', saveTournamentInfo: 'tournament-info-error', saveTeam: 'roster-error', startMatch: 'lineup-error',
     connectOverstat: 'overstat-action-error', stopOverstat: 'overstat-action-error', selectOverstat: 'overstat-action-error',
     correctOverstat: 'overstat-correction-error', publishScene: 'scene-error', saveTournamentLogo: 'logo-error',
-    savePreviewBackground: 'preview-background-error' };
+    savePreviewBackground: 'preview-background-error', assignBgm: 'bgm-error' };
   const errorBox = item(formErrors[type] ?? 'error');
   errorBox.hidden = true;
   pending = true;
@@ -490,6 +533,60 @@ item('publish-scene').addEventListener('click', async () => {
 });
 item('waiting-editor').addEventListener('input', render);
 slideProfile.addEventListener('input', render);
+for (const input of bgmGroups) {
+  input.addEventListener('change', () => send('assignBgm', { group: input.dataset.bgmGroup, track: input.value || null }));
+}
+bgmFile.addEventListener('change', async () => {
+  const file = bgmFile.files[0];
+  if (!file) return;
+  bgmFile.value = '';
+  showBgmError('');
+  if (file.size > 100 * 1024 * 1024) {
+    showBgmError('100 MiB以下の音声ファイルを選択してください。');
+    return;
+  }
+  uploadingBgm = true;
+  stopAudition();
+  const status = item('bgm-file-status');
+  status.textContent = '音源を登録中';
+  try {
+    const response = await fetch('/api/bgm/upload?name=' + encodeURIComponent(file.name), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    bgmAuditionId = result.track.id;
+    status.textContent = result.track.name + ' を登録しました';
+  } catch (error) {
+    status.textContent = 'MP3 / WAV / OGG / M4A · 100 MiBまで';
+    showBgmError(error.message || '音源を登録できませんでした。');
+  } finally {
+    uploadingBgm = false;
+    renderControls();
+  }
+});
+bgmAudition.addEventListener('change', () => {
+  bgmAuditionId = bgmAudition.value;
+  stopAudition();
+});
+item('play-bgm').addEventListener('click', async () => {
+  const track = bgmAudition.value;
+  if (!track) return;
+  showBgmError('');
+  auditionPlayer.select(track);
+  auditioning = true;
+  renderControls();
+  try {
+    await auditionPlayer.play();
+  } catch (error) {
+    if (error.name === 'AbortError') return;
+    stopAudition();
+    showBgmError('この音源を再生できませんでした。');
+  }
+});
+item('stop-bgm').addEventListener('click', stopAudition);
 item('start-wait-clock').addEventListener('click', () => {
   if (!waitingDuration.reportValidity()) return;
   waitingEndsAt = Date.now() + waitingDuration.valueAsNumber * 1000;
@@ -771,6 +868,9 @@ function connect() {
     render();
   };
 }
-window.addEventListener('pagehide', () => stream.close());
+window.addEventListener('pagehide', () => {
+  stream.close();
+  stopAudition();
+});
 window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
 connect();

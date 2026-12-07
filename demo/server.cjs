@@ -6,6 +6,7 @@ const path = require('node:path');
 const { createMatch, applyAction, tick, view, sampleRoster } = require('./match.cjs');
 const { upsertTeam, readRoster, writeLocalJson } = require('./roster.cjs');
 const { createOverstatSync } = require('./overstat-sync.cjs');
+const { createBgmLibrary, sceneBgmGroup, maxBytes: maxBgmBytes, uploadError: bgmUploadError } = require('./bgm.cjs');
 
 const host = '127.0.0.1';
 const port = Number(process.env.APEX_DEMO_PORT ?? 4173);
@@ -18,6 +19,7 @@ const files = new Map([
   ['/roster.js', ['roster.js', 'text/javascript; charset=utf-8']],
   ['/overstat-ui.js', ['overstat-ui.js', 'text/javascript; charset=utf-8']],
   ['/overlay.js', ['overlay.js', 'text/javascript; charset=utf-8']],
+  ['/bgm.js', ['bgm.js', 'text/javascript; charset=utf-8']],
   ['/broadcast-design.js', ['broadcast-design.js', 'text/javascript; charset=utf-8']],
   ['/arena.png', ['arena.png', 'image/png']],
   ['/assets/waiting-background.png', ['assets/waiting-background.png', 'image/png']],
@@ -37,6 +39,8 @@ let state = createMatch(Date.now(), readRoster(rosterPath, sampleRoster()));
 let teamLogos = readTeamLogos(state.roster);
 const presentationPath = process.env.APEX_PRESENTATION_PATH || path.join(__dirname, '.data', 'presentation.json');
 const adImagePath = process.env.APEX_AD_IMAGE_PATH || path.join(__dirname, '.data', 'ad-image.json');
+const bgm = createBgmLibrary(process.env.APEX_BGM_DIR || path.join(__dirname, '.data', 'bgm'));
+let programBgm = bgm.settings().assignments;
 const storedPresentation = readSetting(presentationPath, {});
 const storedText = (key, limit) => typeof storedPresentation[key] === 'string' ? storedPresentation[key].slice(0, limit) : '';
 let presentation = { day: storedText('day', 64), tournament: storedText('tournament', 64), division: storedText('division', 48),
@@ -185,7 +189,8 @@ function broadcastState() {
   const { boards } = manual;
   return { ...manual, roster, teams, boards, adImages: ads.images.map(image => image.key), adIntervalSec: ads.intervalSec, liveStandings, tournamentLogos: logoKeys(tournamentLogos), presentation: { day: presentation.day, tournament: presentation.tournament, division: presentation.division, live, result },
     previewBackgroundKey: previewBackground?.key ?? null, overstat: status, results: availableResults, resultRef: resultReference(availableResults),
-    resultTransitionTiming, slideProfile: presentation.slideProfile, program: published,
+    resultTransitionTiming, slideProfile: presentation.slideProfile, bgm: bgm.settings(), programBgm,
+    program: { ...published, bgmTrack: programBgm[sceneBgmGroup(program.scene)] ?? null },
     resultOnAir: programResults ? { mode: program.scene, page: program.page } : null, programResults: programResults ?? null };
 }
 
@@ -331,6 +336,29 @@ async function handle(request, response) {
 
   const url = new URL(request.url, `http://${host}:${port}`);
   response.setHeader('X-Content-Type-Options', 'nosniff');
+  if (request.method === 'POST' && url.pathname === '/api/bgm/upload') {
+    if ((request.headers.origin && request.headers.origin !== `http://${request.headers.host}`)
+      || request.headers['content-type'] !== 'application/octet-stream') {
+      return json(response, 403, { error: 'デモ操作画面から操作してください。' });
+    }
+    if (Number(request.headers['content-length']) > maxBgmBytes) {
+      request.resume();
+      return json(response, 413, { error: bgmUploadError });
+    }
+    try {
+      const track = await bgm.upload(request, url.searchParams.get('name'));
+      if (!track) return json(response, 413, { error: bgmUploadError });
+      publish();
+      return json(response, 200, { track });
+    } catch (error) {
+      if (error.message !== bgmUploadError) throw error;
+      return json(response, 400, { error: bgmUploadError });
+    }
+  }
+  if (['GET', 'HEAD'].includes(request.method) && url.pathname.startsWith('/bgm/')) {
+    if (await bgm.serve(request, response, url.pathname.slice('/bgm/'.length))) return;
+    return json(response, 404, { error: '音源が見つかりません。' });
+  }
   if (request.method === 'GET' && url.pathname === '/preview-background' && previewBackground?.key === url.searchParams.get('v')) {
     response.writeHead(200, { 'Content-Type': previewBackground.type, 'Cache-Control': 'private, max-age=3600' });
     response.end(previewBackground.bytes);
@@ -375,6 +403,11 @@ async function handle(request, response) {
     }
     try {
       const action = JSON.parse(body);
+      if (action?.type === 'assignBgm') {
+        bgm.assign(action.group, action.track);
+        publish();
+        return json(response, 200, { ok: true });
+      }
       if (action?.type === 'saveTournamentInfo') {
         const fields = {};
         for (const [key, limit] of [['tournament', 64], ['division', 48]]) {
@@ -451,6 +484,7 @@ async function handle(request, response) {
           }
         }
         setProgram({ ...selection, resultRef: undefined }, now);
+        if (action.type === 'publishScene') programBgm = bgm.settings().assignments;
         snapshotProgramAssets();
         publish();
         return json(response, 200, { ok: true });
