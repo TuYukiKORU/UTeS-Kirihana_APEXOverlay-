@@ -1,8 +1,16 @@
 function createRosterControls(item, send) {
-  const editor = item('edit-team');
+  const list = item('team-list');
+  const search = item('team-search');
+  let editing = '';
   const code = item('roster-code');
   const name = item('roster-name');
   const names = item('roster-players');
+  const tag = item('roster-tag');
+  const logoInput = item('roster-logo');
+  const logoPreview = item('roster-logo-preview');
+  const scale = item('roster-logo-scale');
+  const resetScale = item('roster-logo-reset');
+  const clearLogo = item('roster-logo-clear');
   const rows = item('lineup-teams');
   const selected = new Set();
   const picks = new Map();
@@ -10,13 +18,103 @@ function createRosterControls(item, send) {
   let rosterKey = '';
   let preparing = false;
   let data;
+  let logoDraft;
+  let logoURL;
+  let currentLogo;
+  let editingLogo = false;
+  let canEdit = false;
+  let listEnabled;
+
+  function renderLogo() {
+    const src = logoDraft === undefined ? currentLogo : logoDraft === null ? null : logoURL;
+    logoPreview.hidden = !src;
+    if (src && logoPreview.getAttribute('src') !== src) logoPreview.src = src;
+    if (!src) logoPreview.removeAttribute('src');
+    item('roster-logo-empty').hidden = !!src;
+    logoPreview.style.setProperty('--logo-scale', Number(scale.value) / 100);
+    item('roster-logo-percent').value = `${scale.value}%`;
+    for (const input of [scale, resetScale, clearLogo]) input.disabled = !canEdit || editingLogo || !src;
+  }
+
+  function releaseLogoURL() {
+    if (logoURL) URL.revokeObjectURL(logoURL);
+    logoURL = undefined;
+  }
+
+  function teamLogoSource(team) {
+    return team?.logoKey ? `/team-logo?team=${encodeURIComponent(team.id)}&v=${team.logoKey}` : null;
+  }
+
+  function renderHeading() {
+    const team = teams.find(entry => entry.id === editing);
+    item('team-editor-title').textContent = team ? `${team.id} · ${team.name}` : '新しいチームを登録';
+    item('team-editor-mode').textContent = team ? '編集中' : '新規';
+    item('team-editor-mode').classList.toggle('is-visible', !!team);
+    item('save-team').textContent = team ? '変更を保存' : 'チームを登録';
+    item('cancel-team').hidden = !team;
+    const count = names.value.split(/\r?\n/).map(entry => entry.trim()).filter(Boolean).length;
+    item('roster-player-count').textContent = `${count}名入力 · 3〜12名`;
+  }
+
+  function drawList() {
+    const query = search.value.trim().toLowerCase();
+    const visible = teams.filter(team => !query || `${team.id} ${team.name} ${team.tag ?? ''}`.toLowerCase().includes(query));
+    list.replaceChildren(...visible.map(team => {
+      const entry = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.team = team.id;
+      button.setAttribute('aria-current', String(team.id === editing));
+      const thumb = document.createElement('span');
+      thumb.className = 'thumb';
+      const source = teamLogoSource(team);
+      if (source) {
+        const image = document.createElement('img');
+        image.src = source;
+        image.alt = '';
+        thumb.append(image);
+      } else thumb.textContent = team.tag || team.id.slice(0, 3);
+      const label = document.createElement('span');
+      label.className = 'name';
+      const code = document.createElement('strong');
+      code.textContent = team.id;
+      const full = document.createElement('span');
+      full.textContent = team.name;
+      label.append(code, full);
+      const meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = `${team.players.length}名`;
+      button.append(thumb, label, meta);
+      button.disabled = !canEdit;
+      button.addEventListener('click', () => select(team.id));
+      entry.append(button);
+      return entry;
+    }));
+    item('team-list-empty').hidden = visible.length > 0;
+  }
+
+  function select(id) {
+    editing = id;
+    item('roster-save-status').textContent = '';
+    fillEditor();
+    drawList();
+    if (!id) code.focus();
+  }
 
   function fillEditor() {
-    const team = teams.find(team => team.id === editor.value);
+    const team = teams.find(team => team.id === editing);
     code.readOnly = !!team;
     code.value = team?.id ?? '';
     name.value = team?.name ?? '';
     names.value = team?.players.join('\n') ?? '';
+    tag.value = team?.tag ?? '';
+    logoInput.value = '';
+    releaseLogoURL();
+    logoDraft = undefined;
+    currentLogo = teamLogoSource(team);
+    scale.value = team?.logoScale ?? 100;
+    renderLogo();
+    renderHeading();
     item('roster-error').hidden = true;
   }
 
@@ -75,7 +173,9 @@ function createRosterControls(item, send) {
   }
 
   function render(state, working) {
-    for (const id of ['save-team', 'edit-team', 'roster-code', 'roster-name', 'roster-players']) item(id).disabled = !working;
+    canEdit = working;
+    for (const id of ['save-team', 'new-team', 'cancel-team', 'roster-code', 'roster-name', 'roster-players', 'roster-tag', 'roster-logo']) item(id).disabled = !working || editingLogo;
+    renderLogo();
     item('prepare-match').disabled = !working || !!state?.preparing;
     item('start-match').disabled = !working || !state?.preparing;
     item('clear-lineup').disabled = !working || !state?.preparing;
@@ -86,11 +186,18 @@ function createRosterControls(item, send) {
     if (rosterChanged) {
       rosterKey = nextKey;
       teams = [...state.roster].sort((a, b) => a.id.localeCompare(b.id));
-      const editing = editor.value;
-      editor.replaceChildren(new Option('新しいチームを登録', ''), ...teams.map(team => new Option(`${team.id} · ${team.name}`, team.id)));
-      editor.value = editing;
+      const team = teams.find(entry => entry.id === editing);
+      if (editing && !team) select('');
+      else if (team && logoDraft === undefined) {
+        currentLogo = teamLogoSource(team);
+        renderLogo();
+      }
+      renderHeading();
     }
-    item('roster-count').textContent = `登録 ${teams.length}チーム`;
+    if (rosterChanged || listEnabled !== working) drawList();
+    listEnabled = working;
+    item('roster-count').textContent = `${teams.length}チーム`;
+    item('tab-teams-count').textContent = String(teams.length);
     item('roster-intro').hidden = state.preparing;
     item('lineup-form').hidden = !state.preparing;
     item('lineup-match').textContent = `MATCH ${String(state.matchNumber + 1).padStart(2, '0')}`;
@@ -118,22 +225,58 @@ function createRosterControls(item, send) {
     item('lineup-error').hidden = true;
     drawLineup();
   });
-  editor.addEventListener('change', () => {
-    item('roster-save-status').textContent = '';
-    fillEditor();
+  search.addEventListener('input', drawList);
+  item('new-team').addEventListener('click', () => select(''));
+  item('cancel-team').addEventListener('click', () => select(''));
+  names.addEventListener('input', renderHeading);
+  scale.addEventListener('input', renderLogo);
+  resetScale.addEventListener('click', () => { scale.value = 100; renderLogo(); });
+  clearLogo.addEventListener('click', () => {
+    logoDraft = null;
+    logoInput.value = '';
+    releaseLogoURL();
+    scale.value = 100;
+    renderLogo();
+  });
+  logoInput.addEventListener('change', async () => {
+    const file = logoInput.files[0];
+    if (!file) return;
+    const errorBox = item('roster-error');
+    errorBox.hidden = true;
+    editingLogo = true;
+    render(data, canEdit);
+    const url = URL.createObjectURL(file);
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error('チームロゴは2 MB以下にしてください。');
+      const image = new Image();
+      image.src = url;
+      await image.decode().catch(() => { throw new Error('チームロゴを読み込めません。'); });
+      const draft = await readFile(file);
+      releaseLogoURL();
+      logoURL = url;
+      logoDraft = draft;
+      scale.value = 100;
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      logoInput.value = '';
+      errorBox.textContent = error.message;
+      errorBox.hidden = false;
+    } finally {
+      editingLogo = false;
+      render(data, canEdit);
+    }
   });
   item('roster-form').addEventListener('submit', async event => {
     event.preventDefault();
     item('roster-save-status').textContent = '';
     const id = code.value.trim().toUpperCase();
-    if (await send('saveTeam', { id, name: name.value, players: names.value.split(/\r?\n/), editing: editor.value })) {
-      code.value = id;
-      code.readOnly = true;
-      if (![...editor.options].some(option => option.value === id)) {
-        editor.add(new Option(`${id} · ${name.value.trim()}`, id));
-      }
-      editor.value = id;
-      item('roster-save-status').textContent = `${id}を保存しました`;
+    const wasNew = !editing;
+    if (await send('saveTeam', { id, name: name.value, players: names.value.split(/\r?\n/), editing,
+      tag: tag.value.trim().toUpperCase(), logo: logoDraft, logoScale: Number(scale.value) })) {
+      editing = id;
+      fillEditor();
+      drawList();
+      item('roster-save-status').textContent = wasNew ? `${id}を登録しました` : `${id}の変更を保存しました`;
     }
   });
 

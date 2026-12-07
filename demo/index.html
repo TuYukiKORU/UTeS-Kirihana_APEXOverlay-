@@ -20,178 +20,348 @@
       </div>
     </div>
   </header>
-  <main>
-    <div class="page-heading">
-      <div>
-        <h1>試合中の順位帯</h1>
-        <p>順位速報・チーム紹介・広告の配信プレビュー</p>
-      </div>
-      <div class="match-context"><span id="match-phase">模擬試合</span><strong id="match-label">MATCH 03</strong><span id="map-label">World’s Edge</span><a class="button roster-link" href="#overstat">Overstat <span aria-hidden="true">↓</span></a><a class="button roster-link" href="#roster">出場名簿 <span aria-hidden="true">↓</span></a></div>
+  <div class="command-bar">
+    <div class="command-inner">
+      <nav class="view-tabs" role="tablist" aria-label="管理画面の切り替え">
+        <button type="button" role="tab" id="tab-live" data-view="live" aria-controls="view-live" aria-selected="true">配信操作</button>
+        <button type="button" role="tab" id="tab-teams" data-view="teams" aria-controls="view-teams" aria-selected="false" tabindex="-1">チーム登録 <span id="tab-teams-count" class="tab-count"></span></button>
+        <button type="button" role="tab" id="tab-tournament" data-view="tournament" aria-controls="view-tournament" aria-selected="false" tabindex="-1">大会・スポンサー</button>
+      </nav>
+      <section class="publish-control" aria-label="シーンの送出">
+        <div class="publish-status" role="status"><span class="badge is-live">本番</span><strong id="on-air-scene">接続待ち</strong><span id="scene-status"></span></div>
+        <button type="button" id="publish-scene" class="button primary-button" disabled>本番へ反映</button>
+      </section>
+      <p id="scene-error" class="board-error" role="alert" hidden></p>
     </div>
+  </div>
+  <main>
     <p id="error" class="error" role="alert" hidden></p>
-    <div class="dashboard">
-      <section class="panel preview" aria-labelledby="preview-title">
-        <div class="panel-heading"><h2 id="preview-title">配信プレビュー</h2><span class="feed-label"><i></i><span id="feed-label">順位帯 ON</span></span></div>
-        <div class="monitor">
-          <iframe id="program-preview" src="/overlay?preview=1" title="配信グラフィックのプレビュー"></iframe>
+
+    <!-- ===== 配信操作 ===== -->
+    <div id="view-live" class="view" role="tabpanel" aria-labelledby="tab-live">
+      <div class="page-heading">
+        <div>
+          <h1>配信操作</h1>
+          <p class="page-lead">シーンを選んでプレビューで確認し、「本番へ反映」でOBSに送出します。</p>
         </div>
-        <div class="preview-footer">
-          <div class="preview-meta"><span class="size-label">16:9</span><span id="remaining-label">— 部隊残存</span></div>
-          <div id="pagination" class="pagination" aria-label="順位帯のページ"></div>
-          <span id="page-label" class="page-label">— / —</span>
-        </div>
-        <div class="rotation-track" aria-hidden="true"><div id="rotation-fill"></div></div>
-      </section>
-      <section id="overstat" class="panel overstat" aria-labelledby="overstat-title">
-        <div class="panel-heading"><h2 id="overstat-title">Overstat連携</h2><span id="overstat-status" class="board-state" role="status">未接続</span></div>
-        <div class="panel-body overstat-content">
-          <form id="overstat-form">
-            <label for="overstat-url">公開大会URL</label>
-            <div class="overstat-link-row"><input type="url" id="overstat-url" required maxlength="600" placeholder="https://overstat.gg/tournament/…" autocomplete="off"><button type="submit" id="overstat-connect" class="button primary-button">自動取得を開始</button></div>
-          </form>
-          <div class="overstat-fetch" id="overstat-fetch" hidden>
-            <span id="overstat-updated" class="muted"></span>
-            <div><button type="button" class="quiet-button" id="overstat-refresh">今すぐ取得</button><button type="button" class="quiet-button" id="overstat-stop">連携を停止</button></div>
+        <div class="match-context"><span id="match-phase" class="badge is-live">模擬試合</span><strong id="match-label">MATCH 03</strong><span id="map-label">World’s Edge</span></div>
+      </div>
+      <div class="dashboard">
+        <section class="panel preview" aria-labelledby="preview-title">
+          <div class="panel-heading"><h2 id="preview-title">配信プレビュー</h2><span class="feed-label"><i></i><span id="feed-label">接続待ち</span></span></div>
+          <div class="monitor">
+            <iframe id="program-preview" src="/overlay?preview=1" title="配信グラフィックのプレビュー"></iframe>
           </div>
-          <p id="overstat-error" class="board-error" role="alert" hidden></p>
-          <p id="overstat-action-error" class="board-error" role="alert" hidden></p>
-          <div class="overstat-match-row" id="overstat-match-row" hidden><label for="overstat-match">使用する試合結果</label><select id="overstat-match"></select></div>
-          <details id="overstat-corrections" class="roster-editor" hidden>
-            <summary>取り込んだ試合結果を訂正</summary>
-            <form id="overstat-correction-form">
-              <div class="overstat-table"><table><thead><tr><th scope="col">チーム</th><th scope="col">着順</th><th scope="col">キル</th><th scope="col">調整点</th></tr></thead><tbody id="overstat-rows"></tbody></table></div>
-              <div class="board-buttons"><button type="submit" class="button" id="overstat-save">訂正を保存</button><span id="overstat-saved" class="muted" role="status"></span></div>
-              <p id="overstat-correction-error" class="board-error" role="alert" hidden></p>
-            </form>
-          </details>
-        </div>
-      </section>
-      <section class="panel boards" aria-labelledby="boards-title">
-        <div class="panel-heading"><h2 id="boards-title">チーム・広告ボード</h2></div>
-        <div class="board-controls">
-          <form id="team-form" class="board-form">
-            <div class="board-form-heading"><h3>チーム紹介</h3><span id="team-board-status" class="board-state">非表示</span></div>
-            <label for="board-team">表示するチーム</label>
-            <select id="board-team"></select>
-            <div class="board-buttons">
-              <button type="submit" id="show-team" class="button">チームを表示</button>
-              <button type="button" id="hide-team" class="quiet-button">非表示にする</button>
+          <div class="preview-footer">
+            <div class="preview-meta"><span class="size-label">16:9</span><span id="remaining-label">— 部隊残存</span></div>
+          </div>
+          <div class="scene-editor">
+            <div class="scene-options" role="group" aria-label="プレビューするシーン">
+              <button type="button" class="button" data-scene="game" aria-pressed="true">試合画面</button>
+              <button type="button" class="button" data-scene="match" aria-pressed="false" disabled>試合結果</button>
+              <button type="button" class="button" data-scene="series" aria-pressed="false" disabled>総合順位</button>
+              <button type="button" class="button" data-scene="waiting" aria-pressed="false">待機</button>
             </div>
+            <div id="result-page-row" class="inline-field" hidden><label for="result-page">リザルトのページ</label><select id="result-page"></select></div>
+            <form id="presentation-form" class="sub-section">
+              <div class="sub-heading"><h3>表示名</h3><div class="action-row"><span id="presentation-status" class="muted pending-note" role="status"></span><button type="button" id="discard-names" class="quiet-button" hidden>変更を取り消す</button></div></div>
+              <p class="hint field-note">入力内容はプレビューにすぐ反映され、「本番へ反映」を押したときに保存・送出されます。</p>
+              <div class="form-grid">
+                <label class="field">対象<select id="presentation-target"><option value="live">現在の試合</option><option value="result">選択中の試合結果</option></select></label>
+                <label class="field">デイ名<input id="presentation-day" data-name="day" maxlength="64" placeholder="例　DAY 1"></label>
+                <label class="field">マッチ名<input id="presentation-match" data-name="match" maxlength="48"></label>
+                <label class="field">マップ名<select id="presentation-map" data-name="map"><option value="">自動（取得したマップ）</option><option>World’s Edge</option><option>Storm Point</option><option>Olympus</option><option>E-District</option><option>Broken Moon</option><option>Kings Canyon</option></select></label>
+              </div>
+              <p id="presentation-error" class="board-error" role="alert" hidden></p>
+            </form>
+            <fieldset id="waiting-editor" class="sub-section" hidden>
+              <legend class="sub-legend">待機シーン</legend>
+              <p class="info-line"><span>大会名</span><strong id="waiting-tournament-label">未設定</strong><span>部門名</span><strong id="waiting-division-label">未設定</strong><button type="button" class="link-button" data-goto="tournament">大会情報を編集 <span aria-hidden="true">→</span></button></p>
+              <div class="form-grid">
+                <label class="field span-all">進行メッセージ<input id="waiting-message" type="text" maxlength="100" placeholder="次の試合を準備中です"></label>
+                <label class="field">次の試合番号<input id="waiting-nextMatch" type="text" maxlength="16" inputmode="numeric"></label>
+                <label class="field">マップ<select id="waiting-map"><option value="">未指定</option><option>World’s Edge</option><option>Storm Point</option><option>Olympus</option><option>E-District</option><option>Broken Moon</option><option>Kings Canyon</option></select></label>
+              </div>
+              <div class="action-row">
+                <label class="field compact">カウントダウン（秒）<input id="waiting-duration" type="number" min="1" max="5999" value="300" required></label>
+                <button type="button" class="button" id="start-wait-clock">プレビューで開始</button>
+                <button type="button" class="button" id="stop-wait-clock" disabled>停止</button>
+              </div>
+            </fieldset>
+            <div id="preview-background-controls" class="sub-section">
+              <div class="sub-heading"><h3>プレビュー背景</h3><span class="muted">OBSには出力されません</span></div>
+              <div class="file-picker">
+                <label for="preview-background-file" class="button">背景画像を選択</label>
+                <input type="file" id="preview-background-file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" aria-describedby="preview-background-status" disabled>
+                <span id="preview-background-status" class="file-name" role="status">PNG / JPEG / WebP · 10 MBまで</span>
+                <button type="button" id="reset-preview-background" class="quiet-button" disabled hidden>既定の背景に戻す</button>
+              </div>
+              <p id="preview-background-error" class="board-error" role="alert" hidden></p>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel boards" aria-labelledby="boards-title">
+          <div class="panel-heading"><h2 id="boards-title">ボード送出</h2><span class="muted">プレビューを経由せず、すぐにOBSへ表示されます</span></div>
+          <div class="panel-body board-controls">
+            <form id="team-form" class="card">
+              <div class="sub-heading"><h3>チーム紹介</h3><span id="team-board-status" class="badge">非表示</span></div>
+              <label class="field">表示するチーム<select id="board-team"></select></label>
+              <div class="action-row">
+                <button type="submit" id="show-team" class="button">表示する</button>
+                <button type="button" id="hide-team" class="button ghost-button">非表示にする</button>
+              </div>
+            </form>
+            <form id="ad-form" class="card">
+              <div class="sub-heading"><h3>スポンサー広告</h3><span id="ad-board-status" class="badge">非表示</span></div>
+              <div class="ad-thumb" id="ad-thumb"><img id="ad-thumb-image" alt="登録済みの広告画像（先頭）" hidden><span id="ad-thumb-empty">広告画像が未登録です</span></div>
+              <p id="ad-summary" class="muted"></p>
+              <div class="action-row">
+                <button type="submit" id="show-ad" class="button">表示する</button>
+                <button type="button" id="hide-ad" class="button ghost-button">非表示にする</button>
+                <button type="button" class="link-button" data-goto="tournament" data-focus="sponsor">画像を登録・変更 <span aria-hidden="true">→</span></button>
+              </div>
+              <p id="ad-error" class="board-error" role="alert" hidden></p>
+            </form>
+          </div>
+        </section>
+
+        <section id="overstat" class="panel overstat" aria-labelledby="overstat-title">
+          <div class="panel-heading"><h2 id="overstat-title">Overstat連携</h2><span id="overstat-status" class="badge" role="status">未接続</span></div>
+          <div class="panel-body">
+            <p class="panel-lead">公開大会ページのURLを貼ると、試合結果を約60秒ごとに自動で取り込みます。</p>
+            <form id="overstat-form">
+              <label class="field" for="overstat-url">公開大会URL</label>
+              <div class="input-row"><input type="url" id="overstat-url" required maxlength="600" placeholder="https://overstat.gg/tournament/…" autocomplete="off"><button type="submit" id="overstat-connect" class="button primary-button">自動取得を開始</button></div>
+            </form>
+            <div class="action-row spread" id="overstat-fetch" hidden>
+              <span id="overstat-updated" class="muted"></span>
+              <div class="action-row"><button type="button" class="quiet-button" id="overstat-refresh">今すぐ取得</button><button type="button" class="quiet-button" id="overstat-stop">連携を停止</button></div>
+            </div>
+            <p id="overstat-error" class="board-error" role="alert" hidden></p>
+            <p id="overstat-action-error" class="board-error" role="alert" hidden></p>
+            <div class="inline-field" id="overstat-match-row" hidden><label for="overstat-match">使用する試合結果</label><select id="overstat-match"></select></div>
+            <details id="overstat-corrections" class="disclosure" hidden>
+              <summary>取り込んだ試合結果を訂正</summary>
+              <form id="overstat-correction-form">
+                <div class="overstat-table"><table><thead><tr><th scope="col">チーム</th><th scope="col">着順</th><th scope="col">キル</th><th scope="col">調整点</th></tr></thead><tbody id="overstat-rows"></tbody></table></div>
+                <div class="action-row"><button type="submit" class="button" id="overstat-save">訂正を保存</button><span id="overstat-saved" class="muted" role="status"></span></div>
+                <p id="overstat-correction-error" class="board-error" role="alert" hidden></p>
+              </form>
+            </details>
+          </div>
+        </section>
+
+        <section id="roster" class="panel roster" aria-labelledby="roster-title">
+          <div class="panel-heading"><h2 id="roster-title">次の試合の出場チーム</h2><button type="button" class="link-button" data-goto="teams">チームを登録・編集 <span aria-hidden="true">→</span></button></div>
+          <div class="panel-body">
+            <div class="roster-intro" id="roster-intro">
+              <p class="panel-lead">登録済みのチームから、次の試合に出るチームと各チームの3選手を選びます。</p>
+              <button type="button" id="prepare-match" class="button primary-button">次の試合を準備 <span aria-hidden="true">→</span></button>
+            </div>
+            <form id="lineup-form" hidden>
+              <div class="lineup-heading"><div><strong id="lineup-match"></strong><span id="lineup-count" class="muted"></span></div><div class="action-row"><button id="clear-lineup" type="button" class="quiet-button">選択をすべて解除</button><button id="start-match" type="submit" class="button primary-button">この名簿で試合開始 <span aria-hidden="true">→</span></button></div></div>
+              <p id="lineup-error" class="board-error" role="alert" hidden></p>
+              <div id="lineup-teams" class="lineup-teams" aria-label="次の試合のチームと選手"></div>
+            </form>
+          </div>
+        </section>
+
+        <aside class="sidebar" aria-label="配信と試合の操作">
+          <section id="ticker-controls" class="panel controls" aria-labelledby="controls-title">
+            <div class="panel-heading"><h2 id="controls-title">順位帯</h2><span id="rotation-status" class="badge is-live">接続中</span></div>
+            <div class="panel-body">
+              <fieldset>
+                <legend class="field-label">集計範囲</legend>
+                <div class="segmented">
+                  <label><input type="radio" name="mode" value="series" checked><span>総合暫定</span></label>
+                  <label><input type="radio" name="mode" value="match"><span>試合暫定</span></label>
+                </div>
+              </fieldset>
+              <div id="rotation-page" class="field-row rotation-page"><span>巡回ページ</span><div class="rotation-page-value"><div id="pagination" class="pagination" aria-hidden="true"></div><span id="page-label" class="page-label">— / —</span></div></div>
+              <div class="field-row"><label for="interval">切替間隔</label><div class="seconds"><input id="interval" type="number" min="2" max="30" value="10"><span>秒</span></div></div>
+              <div class="field-row visibility-row"><span>OBSに順位帯を表示</span><button type="button" id="visibility" class="switch" role="switch" aria-checked="true" aria-label="OBSに順位帯を表示"></button></div>
+              <div class="two-buttons">
+                <button type="button" id="pause" class="button"><span aria-hidden="true">Ⅱ</span> <span id="pause-label">巡回を停止</span></button>
+                <button type="button" id="next" class="button">次の4チーム <span aria-hidden="true">→</span></button>
+              </div>
+            </div>
+          </section>
+          <section id="simulation-panel" class="panel simulation" aria-labelledby="simulation-title">
+            <div class="panel-heading"><h2 id="simulation-title">模擬試合</h2></div>
+            <div class="panel-body">
+              <button type="button" id="simulation" class="button primary-button"><span aria-hidden="true">▶</span> <span id="simulation-label">自動シミュレーション</span></button>
+              <label class="field" for="target">手動イベントの対象</label>
+              <select id="target" aria-label="対象チーム"></select>
+              <div class="two-buttons event-actions">
+                <button type="button" class="button" id="kill">＋1キル</button>
+                <button type="button" class="button" id="eliminate">部隊脱落</button>
+              </div>
+              <div class="action-row spread">
+                <button type="button" id="signal" class="quiet-button">更新停止を再現</button>
+                <button id="finish-demo" type="button" class="quiet-button">模擬試合を終了 <span aria-hidden="true">→</span></button>
+              </div>
+              <button type="button" id="newMatch" class="button wide-button">次の試合を準備 <span aria-hidden="true">→</span></button>
+            </div>
+          </section>
+          <section id="activity-panel" class="panel activity" aria-labelledby="activity-title">
+            <div class="panel-heading"><h2 id="activity-title">イベント履歴</h2><button type="button" id="reset" class="quiet-button">デモをリセット</button></div>
+            <ol id="events"></ol>
+          </section>
+        </aside>
+
+        <section id="leaderboard-panel" class="panel leaderboard" aria-labelledby="leaderboard-title">
+          <div class="panel-heading"><h2 id="leaderboard-title">暫定順位</h2><span id="leaderboard-count" class="muted">20チーム</span></div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th scope="col">順位</th><th scope="col">チーム</th><th scope="col">キル</th><th scope="col">順位点</th><th scope="col" id="points-heading">総合点</th></tr></thead>
+              <tbody id="standings"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- ===== チーム登録 ===== -->
+    <div id="view-teams" class="view" role="tabpanel" aria-labelledby="tab-teams" hidden>
+      <div class="page-heading">
+        <div>
+          <h1>チーム登録</h1>
+          <p class="page-lead">出場するチームのロゴと選手を登録します。保存した内容はプレビューにすぐ反映され、配信画面の略称・ロゴは「本番へ反映」で切り替わります。</p>
+        </div>
+        <button type="button" id="new-team" class="button primary-button">＋ 新しいチームを登録</button>
+      </div>
+      <div class="team-manager">
+        <section class="panel team-list-panel" aria-labelledby="team-list-title">
+          <div class="panel-heading"><h2 id="team-list-title">登録済みチーム</h2><span id="roster-count" class="muted"></span></div>
+          <div class="panel-body">
+            <input type="search" id="team-search" class="search-input" placeholder="略称・チーム名で絞り込み" aria-label="チームを絞り込み" autocomplete="off">
+            <ul id="team-list" class="team-list" aria-label="登録済みチーム"></ul>
+            <p id="team-list-empty" class="empty-state" hidden>該当するチームがありません</p>
+          </div>
+        </section>
+        <section class="panel team-editor-panel" aria-labelledby="team-editor-title">
+          <div class="panel-heading"><h2 id="team-editor-title">新しいチームを登録</h2><span id="team-editor-mode" class="badge">新規</span></div>
+          <form id="roster-form" class="panel-body roster-form">
+            <div class="sub-section first">
+              <div class="sub-heading"><h3>基本情報</h3></div>
+              <div class="form-grid three">
+                <label class="field">チーム略称（ID）<input id="roster-code" required maxlength="8" placeholder="例　NOVA" autocomplete="off"><span class="hint">登録後は変更できません</span></label>
+                <label class="field">配信用の3文字略称<input id="roster-tag" maxlength="3" pattern="[A-Za-z0-9]{3}" placeholder="例　NOV" autocomplete="off"><span class="hint">英数字3文字</span></label>
+                <label class="field">チーム名・学校名<input id="roster-name" required maxlength="32" placeholder="例　ノヴァ工科大" autocomplete="off"></label>
+              </div>
+            </div>
+            <div class="sub-section">
+              <div class="sub-heading"><h3>チームロゴ</h3><span class="muted">SVG・PNG・JPEG・WebP・GIF · 2 MBまで</span></div>
+              <div class="team-logo-editor">
+                <div class="logo-preview"><img id="roster-logo-preview" alt="チームロゴのプレビュー" hidden><span id="roster-logo-empty">未登録</span></div>
+                <div class="team-logo-fields">
+                  <div class="file-picker">
+                    <label for="roster-logo" class="button">ロゴを選択</label>
+                    <input type="file" id="roster-logo" accept="image/svg+xml,image/png,image/jpeg,image/webp,image/gif,.svg,.png,.jpg,.jpeg,.webp,.gif">
+                    <button type="button" class="quiet-button" id="roster-logo-clear">ロゴを外す</button>
+                  </div>
+                  <label class="field">表示倍率 <output id="roster-logo-percent" for="roster-logo-scale">100%</output><input type="range" id="roster-logo-scale" min="25" max="200" value="100"></label>
+                  <button type="button" class="quiet-button align-start" id="roster-logo-reset">100%に戻す</button>
+                </div>
+              </div>
+            </div>
+            <div class="sub-section">
+              <div class="sub-heading"><h3>選手</h3><span id="roster-player-count" class="muted">3〜12名</span></div>
+              <label class="field">1行に1名ずつ入力（控え選手も登録できます）<textarea id="roster-players" rows="5" required placeholder="Aki&#10;Rin&#10;Sora&#10;Yui"></textarea></label>
+            </div>
+            <div class="form-footer">
+              <span id="roster-save-status" class="muted" role="status"></span>
+              <button type="button" id="cancel-team" class="button ghost-button">編集をやめる</button>
+              <button type="submit" id="save-team" class="button primary-button">チームを登録</button>
+            </div>
+            <p id="roster-error" class="board-error" role="alert" hidden></p>
           </form>
-          <form id="ad-form" class="board-form">
-            <div class="board-form-heading"><h3>広告</h3><span id="ad-board-status" class="board-state">非表示</span></div>
-            <label for="ad-title">広告の見出し</label>
-            <input type="text" id="ad-title" maxlength="48" placeholder="例　協賛企業名">
-            <label for="ad-detail">補足テキスト</label>
-            <input type="text" id="ad-detail" maxlength="80" placeholder="例　大会を応援しています">
-            <div class="board-file-row">
-              <label for="ad-file" class="file-button">画像を選択</label>
+        </section>
+      </div>
+    </div>
+
+    <!-- ===== 大会・スポンサー ===== -->
+    <div id="view-tournament" class="view" role="tabpanel" aria-labelledby="tab-tournament" hidden>
+      <div class="page-heading">
+        <div>
+          <h1>大会・スポンサー</h1>
+          <p class="page-lead">主催・大会のロゴとスポンサー広告を登録します。登録内容はまずプレビューに反映され、OBSには「本番へ反映」（広告はボード送出の「表示する」）で送出されます。</p>
+        </div>
+      </div>
+      <div class="setup-grid">
+        <section class="panel" aria-labelledby="tournament-info-title">
+          <div class="panel-heading"><h2 id="tournament-info-title">大会情報</h2><span id="tournament-info-status" class="muted" role="status"></span></div>
+          <form id="tournament-info-form" class="panel-body">
+            <p class="panel-lead">待機シーンに表示する大会名と部門名です。</p>
+            <div class="form-grid">
+              <label class="field">大会名<input id="info-tournament" type="text" maxlength="64" placeholder="例　Apex 学生リーグ 2026"></label>
+              <label class="field">部門名<input id="info-division" type="text" maxlength="48" placeholder="例　学生部門"></label>
+            </div>
+            <div class="form-footer"><button type="submit" id="save-tournament-info" class="button primary-button" disabled>大会情報を保存</button></div>
+            <p id="tournament-info-error" class="board-error" role="alert" hidden></p>
+          </form>
+        </section>
+
+        <section id="sponsor" class="panel" aria-labelledby="sponsor-title">
+          <div class="panel-heading"><h2 id="sponsor-title">スポンサー広告</h2><span id="sponsor-status" class="badge">未登録</span></div>
+          <div class="panel-body">
+            <p class="panel-lead">配信画面の右下に表示する広告画像を、最大10枚まで登録できます。登録しただけではOBSに出ません。「配信操作」のボード送出で「表示する」を押すと、登録順に切り替わって表示されます。</p>
+            <div class="form-grid">
+              <label class="field">切り替え間隔（秒）<input id="ad-interval" type="number" min="1" max="120" step="1" value="5" required></label>
+              <p class="field-note muted">画像の切り替えは0.5秒のクロスフェードで固定です。</p>
+            </div>
+            <div class="file-picker">
+              <label for="ad-file" class="button">画像を追加</label>
               <input type="file" id="ad-file" accept="image/png,image/jpeg,image/webp" aria-describedby="ad-file-status">
-              <span id="ad-file-status">PNG / JPEG / WebP · 2 MBまで</span>
-              <button type="button" id="clear-ad-file" class="quiet-button" hidden>外す</button>
+              <span id="ad-file-status" class="file-name">PNG / JPEG / WebP · 2 MBまで · 推奨 302×114</span>
+              <span id="ad-count" class="muted"></span>
             </div>
-            <div class="board-buttons">
-              <button type="submit" id="show-ad" class="button">広告を表示</button>
-              <button type="button" id="hide-ad" class="quiet-button">非表示にする</button>
+            <p id="ad-empty" class="muted">広告画像は未登録です</p>
+            <ul id="ad-list" class="ad-list" aria-label="登録済みの広告画像"></ul>
+            <p id="sponsor-message" class="muted" role="status"></p>
+            <p id="sponsor-error" class="board-error" role="alert" hidden></p>
+          </div>
+        </section>
+
+        <section id="match-names" class="panel" aria-labelledby="match-names-title">
+          <div class="panel-heading"><h2 id="match-names-title">デイ名・マッチ名</h2><span id="tournament-name-status" class="muted" role="status"></span></div>
+          <form id="tournament-name-form" class="panel-body">
+            <p class="panel-lead">「配信操作」の表示名と同じ内容です。ここで入力すると配信プレビューと「配信操作」の入力欄にすぐ反映され、OBSには「配信操作」の「本番へ反映」で送出されます。</p>
+            <div class="form-grid">
+              <label class="field">対象<select id="tournament-target"><option value="live">現在の試合</option><option value="result">選択中の試合結果</option></select></label>
+              <label class="field">デイ名<input id="tournament-day" data-name="day" maxlength="64" placeholder="例　DAY 1"></label>
+              <label class="field">マッチ名<input id="tournament-match" data-name="match" maxlength="48"></label>
             </div>
-            <p id="ad-error" class="board-error" role="alert" hidden></p>
+            <div class="form-footer"><button type="button" class="link-button" data-goto="live">配信操作で本番へ反映 <span aria-hidden="true">→</span></button></div>
           </form>
-        </div>
-      </section>
-      <section id="roster" class="panel roster" aria-labelledby="roster-title">
-        <div class="panel-heading"><h2 id="roster-title">出場名簿</h2><span id="roster-count" class="muted"></span></div>
-        <div class="roster-content">
-          <div class="roster-intro" id="roster-intro">
-            <p>次の試合に出るチームと、各チームの3選手を選びます。</p>
-            <button type="button" id="prepare-match" class="button primary-button">次の試合を準備 <span aria-hidden="true">→</span></button>
-          </div>
-          <form id="lineup-form" hidden>
-            <div class="lineup-heading"><div><strong id="lineup-match"></strong><span id="lineup-count" class="muted"></span></div><div class="lineup-actions"><button id="clear-lineup" type="button" class="quiet-button">選択をすべて解除</button><button id="start-match" type="submit" class="button primary-button">この名簿で試合開始 <span aria-hidden="true">→</span></button></div></div>
-            <p id="lineup-error" class="board-error" role="alert" hidden></p>
-            <div id="lineup-teams" class="lineup-teams" aria-label="次の試合のチームと選手"></div>
-          </form>
-          <details class="roster-editor">
-            <summary>チーム・選手を登録／編集</summary>
-            <form id="roster-form" class="roster-form">
-              <label>編集するチーム<select id="edit-team"></select></label>
-              <div class="roster-fields"><label>チーム略称<input id="roster-code" required maxlength="8" placeholder="例　NOVA" autocomplete="off"></label><label>チーム名・学校名<input id="roster-name" required maxlength="32" placeholder="例　ノヴァ工科大" autocomplete="off"></label></div>
-              <label>選手名（1行に1名。控え選手も登録可）<textarea id="roster-players" rows="4" required placeholder="Aki&#10;Rin&#10;Sora&#10;Yui"></textarea></label>
-              <div class="board-buttons"><button type="submit" id="save-team" class="button">名簿を保存</button><span id="roster-save-status" class="muted" role="status"></span></div>
-              <p id="roster-error" class="board-error" role="alert" hidden></p>
-            </form>
-          </details>
-        </div>
-      </section>
-      <aside class="sidebar" aria-label="配信と試合の操作">
-        <section id="ticker-controls" class="panel controls" aria-labelledby="controls-title">
-          <div class="panel-heading"><h2 id="controls-title">表示設定</h2><span id="rotation-status" class="rotation-status">接続中</span></div>
+        </section>
+
+        <section id="tournament-logos" class="panel span-all" aria-labelledby="tournament-logos-title">
+          <div class="panel-heading"><h2 id="tournament-logos-title">主催・大会ロゴ</h2><span id="logo-count" class="muted"></span></div>
           <div class="panel-body">
-            <fieldset>
-              <legend>集計範囲</legend>
-              <div class="segmented">
-                <label><input type="radio" name="mode" value="series" checked><span>総合暫定</span></label>
-                <label><input type="radio" name="mode" value="match"><span>試合暫定</span></label>
+            <p id="logo-formats" class="panel-lead">横長ロゴは試合画面の順位帯、正方形シンボルは総合順位に使います。SVG・PNG・JPEG・WebP・GIF（1ファイル2 MBまで）。</p>
+            <div id="logo-slots" class="logo-slots"></div>
+            <template id="logo-slot-template">
+              <div class="logo-slot card">
+                <div class="sub-heading"><h3></h3><span class="badge">未登録</span></div>
+                <p class="hint"></p>
+                <div class="logo-preview">
+                  <img alt="" hidden>
+                  <span>未登録</span>
+                </div>
+                <div class="file-picker">
+                  <label class="button">画像を選択</label>
+                  <input type="file" accept="image/svg+xml,image/png,image/jpeg,image/webp,image/gif,.svg,.png,.jpg,.jpeg,.webp,.gif" aria-describedby="logo-formats">
+                  <button type="button" class="quiet-button danger" hidden>削除</button>
+                </div>
               </div>
-            </fieldset>
-            <div class="field-row"><label for="interval">切替間隔</label><div class="seconds"><input id="interval" type="number" min="2" max="30" value="6"><span>秒</span></div></div>
-            <div class="field-row visibility-row"><span>OBSに順位帯を表示</span><button type="button" id="visibility" class="switch" role="switch" aria-checked="true" aria-label="OBSに順位帯を表示"></button></div>
-            <div class="two-buttons">
-              <button type="button" id="pause" class="button"><span aria-hidden="true">Ⅱ</span> <span id="pause-label">巡回を停止</span></button>
-              <button type="button" id="next" class="button">次の4チーム <span aria-hidden="true">→</span></button>
-            </div>
+            </template>
+            <p id="logo-status" class="muted" role="status"></p>
+            <p id="logo-error" class="board-error" role="alert" hidden></p>
           </div>
         </section>
-        <section class="panel result-operator" aria-labelledby="result-controls-title">
-          <div class="panel-heading"><h2 id="result-controls-title">リザルト送出</h2><span id="result-status" class="board-state" role="status">試合中</span></div>
-          <div class="panel-body">
-            <fieldset>
-              <legend>表示するリザルト</legend>
-              <div class="segmented">
-                <label><input type="radio" name="result-mode" value="match" checked><span>試合結果</span></label>
-                <label><input type="radio" name="result-mode" value="series"><span>総合順位</span></label>
-              </div>
-            </fieldset>
-            <div id="result-page-row" class="result-page-row" hidden><label for="result-page">ページ</label><select id="result-page"></select></div>
-            <div class="two-buttons result-actions">
-              <button id="result-preview" type="button" class="button">プレビュー</button>
-              <button id="result-send" type="button" class="button primary-button">配信に表示</button>
-            </div>
-            <div class="match-actions">
-              <button id="result-return" type="button" class="quiet-button">試合画面に戻す</button>
-              <button id="finish-demo" type="button" class="quiet-button">模擬試合を終了 →</button>
-            </div>
-          </div>
-        </section>
-        <section id="simulation-panel" class="panel simulation" aria-labelledby="simulation-title">
-          <div class="panel-heading"><h2 id="simulation-title">模擬試合</h2></div>
-          <div class="panel-body">
-            <button type="button" id="simulation" class="button primary-button"><span aria-hidden="true">▶</span> <span id="simulation-label">自動シミュレーション</span></button>
-            <label for="target" class="target-label">手動イベントの対象</label>
-            <select id="target" aria-label="対象チーム"></select>
-            <div class="two-buttons event-actions">
-              <button type="button" class="button" id="kill">＋1キル</button>
-              <button type="button" class="button" id="eliminate">部隊脱落</button>
-            </div>
-            <div class="match-actions">
-              <button type="button" id="signal" class="quiet-button">更新停止を再現</button>
-              <button type="button" id="newMatch" class="quiet-button">次の試合を準備 <span aria-hidden="true">→</span></button>
-            </div>
-          </div>
-        </section>
-        <section id="activity-panel" class="panel activity" aria-labelledby="activity-title">
-          <div class="panel-heading"><h2 id="activity-title">イベント履歴</h2><button type="button" id="reset" class="quiet-button">デモをリセット</button></div>
-          <ol id="events"></ol>
-        </section>
-      </aside>
-      <section id="leaderboard-panel" class="panel leaderboard" aria-labelledby="leaderboard-title">
-        <div class="panel-heading"><h2 id="leaderboard-title">暫定順位</h2><span id="leaderboard-count" class="muted">20チーム</span></div>
-        <div class="table-scroll">
-          <table>
-            <thead><tr><th scope="col">順位</th><th scope="col">チーム</th><th scope="col">キル</th><th scope="col">順位点</th><th scope="col" id="points-heading">総合点</th></tr></thead>
-            <tbody id="standings"></tbody>
-          </table>
-        </div>
-      </section>
+      </div>
     </div>
   </main>
 </body>

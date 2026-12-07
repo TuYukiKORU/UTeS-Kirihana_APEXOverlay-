@@ -1,0 +1,17 @@
+<svg width="235" height="54" viewBox="0 0 235 54" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Map Name" filter="url(#filter0_d_12_377)">
+<text data-field="map" data-align="end" data-fit="485" fill="white" style="white-space: pre" xml:space="preserve" font-family="Oswald" font-size="36" font-weight="bold" letter-spacing="0em"><tspan x="10.6279" y="40.928">WORLD&#x2019;S EDGE</tspan></text>
+</g>
+<defs>
+<filter id="filter0_d_12_377" x="-0.000146866" y="5.72205e-06" width="234.65" height="53.188" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset/>
+<feGaussianBlur stdDeviation="5.8"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.5 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_12_377"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_12_377" result="shape"/>
+</filter>
+</defs>
+</svg>

@@ -1,0 +1,17 @@
+<svg width="522" height="189" viewBox="0 0 522 189" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="Map Artwork Clip">
+<mask id="mask0_12_376" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="522" height="189">
+<rect id="Map Artwork Fade Mask" width="522" height="189" fill="url(#paint0_linear_12_376)"/>
+</mask>
+<g mask="url(#mask0_12_376)">
+<image data-field="map-art" x="-150" y="-137" width="823" height="463" preserveAspectRatio="none"/>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_12_376" x1="6.5" y1="97.5" x2="522" y2="95" gradientUnits="userSpaceOnUse">
+<stop stop-color="#AF5C5C" stop-opacity="0"/>
+<stop offset="0.471154" stop-color="#985050"/>
+<stop offset="1" stop-color="#492626"/>
+</linearGradient>
+</defs>
+</svg>

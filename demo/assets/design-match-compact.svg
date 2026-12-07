@@ -1,0 +1,41 @@
+<svg width="837" height="50" viewBox="0 0 837 50" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="Compact Result Row (Source)">
+<path id="Compact Result Row Gradient Backing" d="M22.2222 6.10352e-05H836L813.778 50.0001H0L22.2222 6.10352e-05Z" fill="url(#paint0_linear_12_756)"/>
+<g id="Team Identity and Rank">
+<text id="Rank Value" data-field="rank" data-align="start" data-fit="35" fill="#252525" style="white-space: pre" xml:space="preserve" font-family="Oswald" font-size="32" font-weight="bold" letter-spacing="0em"><tspan x="75" y="39.4641">03</tspan></text>
+<g id="Team Logo Container">
+<image class="team-logo" data-field="logo" x="130.0000" y="7.5000" width="35" height="35" preserveAspectRatio="xMidYMid meet"/>
+</g>
+<text id="Team Short Name" data-field="tag" data-align="start" data-fit="54" fill="#252525" style="white-space: pre" xml:space="preserve" font-family="Oswald" font-size="32" font-weight="bold" letter-spacing="0em"><tspan x="185" y="38.4641">FAV</tspan></text>
+<text id="Team Full Name" data-field="name" data-align="start" data-fit="238" fill="#252525" style="white-space: pre" xml:space="preserve" font-family="LINE Seed JP" font-size="18.1333" font-weight="bold" letter-spacing="0em"><tspan x="259" y="31.927">&#x65e9;&#x7a32;&#x7530;&#x5927;&#x5b66;eSports&#x30b5;&#x30fc;&#x30af;&#x30eb;</tspan></text>
+</g>
+<g id="Score Breakdown">
+<g id="Score Breakdown Background">
+<path id="Placement Points and Kills Backing" d="M660.083 49.0001L681.417 1.00006H766.167L744.833 49.0001H660.083Z" fill="white"/>
+<path id="Score Breakdown Contrast Shape" d="M680.223 1.36185e-05L836 0L813.777 50L658 50L680.223 1.36185e-05ZM743.653 47.7774L763.9 2.22266L681.759 2.22267L661.512 47.7774L743.653 47.7774Z" fill="#252525"/>
+</g>
+<g id="Total Points Values">
+<text id="Points Gain Value" data-field="game" data-align="middle" data-fit="31.8627" fill="url(#paint1_linear_12_756)" style="white-space: pre" xml:space="preserve" font-family="Oswald" font-size="20" font-weight="600" letter-spacing="0em"><tspan x="758.429" y="35.0401">+35</tspan></text>
+<text id="Secondary Points Value" data-field="total" data-align="middle" data-fit="31.8627" fill="url(#paint2_linear_12_756)" style="white-space: pre" xml:space="preserve" font-family="Oswald" font-size="20" font-weight="600" letter-spacing="0em"><tspan x="795.898" y="35.0401">12</tspan></text>
+</g>
+<g id="Placement Points and Kills Values">
+<text id="Placement Points Value" data-field="pp" data-align="middle" data-fit="22" fill="#252525" style="white-space: pre" xml:space="preserve" font-family="Oswald" font-size="20" letter-spacing="0em"><tspan x="684.479" y="35.0401">35</tspan></text>
+<text id="Kills Value" data-field="kills" data-align="middle" data-fit="20" fill="#252525" style="white-space: pre" xml:space="preserve" font-family="Oswald" font-size="20" letter-spacing="0em"><tspan x="717.479" y="35.0401">35</tspan></text>
+</g>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_12_756" x1="418" y1="6.10352e-05" x2="418" y2="50.0001" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="1" stop-color="#E2E2E2"/>
+</linearGradient>
+<linearGradient id="paint1_linear_12_756" x1="772.931" y1="11.0001" x2="772.931" y2="41.0001" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="1" stop-color="#E2E2E2"/>
+</linearGradient>
+<linearGradient id="paint2_linear_12_756" x1="804.794" y1="11.0001" x2="804.794" y2="41.0001" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="1" stop-color="#E2E2E2"/>
+</linearGradient>
+</defs>
+</svg>

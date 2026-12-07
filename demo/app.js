@@ -1,29 +1,45 @@
 const item = id => document.getElementById(id);
 const modeInputs = [...document.querySelectorAll('input[name="mode"]')];
-const resultInputs = [...document.querySelectorAll('input[name="result-mode"]')];
+const sceneButtons = [...document.querySelectorAll('[data-scene]')];
+const sceneLabels = Object.fromEntries(sceneButtons.map(button => [button.dataset.scene, button.textContent]));
+const waitingInputs = Object.fromEntries(['message', 'nextMatch', 'map'].map(key => [key, item(`waiting-${key}`)]));
+const infoInputs = { tournament: item('info-tournament'), division: item('info-division') };
+let infoKey;
+const waitingDuration = item('waiting-duration');
 const interval = item('interval');
 const target = item('target');
 const connection = item('connection');
 const feed = item('feed-label');
-const fill = item('rotation-fill');
 const boardTeam = item('board-team');
-const adTitle = item('ad-title');
-const adDetail = item('ad-detail');
 const adFile = item('ad-file');
+const adInterval = item('ad-interval');
+const maxAdImages = 10;
+let adListKey;
+const presentationTarget = item('presentation-target');
+const presentationFields = Object.fromEntries(['day', 'match', 'map'].map(key => [key, item(`presentation-${key}`)]));
+// The tournament tab's day and match fields are the same values as the 表示名 form above.
+const tournamentTarget = item('tournament-target');
+const tournamentNameFields = { day: item('tournament-day'), match: item('tournament-match') };
+const nameFieldList = [...Object.values(presentationFields), ...Object.values(tournamentNameFields)];
+// Draft display names. They go to the preview only and are saved when "本番へ反映" is pressed.
+const nameDrafts = { day: null, matches: {} };
+const previewBackgroundFile = item('preview-background-file');
 const times = new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 let state;
 const rosterControls = createRosterControls(item, send);
 const overstatControls = createOverstatControls(item, send);
+const logoSlots = createLogoSlots();
 let connected = false;
 let pending = false;
 let readingAdImage = false;
-let dropAdImage = false;
-let publishedAd;
-let resultMode = 'match';
+let readingPreviewBackground = false;
+let readingLogo = false;
+let previewScene = 'game';
 let resultPage = 1;
-let previewingResult = false;
+let waitingInitialized = false;
+let waitingEndsAt = 0;
 let previewSelectionKey;
-let receivedAt = performance.now();
+let previewPlayback;
 
 function element(tag, content, className) {
   const result = document.createElement(tag);
@@ -50,63 +66,271 @@ function renderStandings() {
 }
 
 function renderControls() {
-  const working = connected && !pending && !readingAdImage && !!state;
+  const working = connected && !pending && !readingAdImage && !readingLogo && !readingPreviewBackground && !!state;
   const available = working && !state?.preparing && !state?.finished && !state?.stale;
   for (const id of ['visibility', 'newMatch', 'reset']) item(id).disabled = !working;
   for (const id of ['pause', 'next', 'signal']) item(id).disabled = !working || state?.preparing;
   for (const id of ['simulation', 'kill', 'eliminate', 'target']) item(id).disabled = !available;
   for (const input of [...modeInputs, interval]) input.disabled = !working;
-  for (const input of [boardTeam, adTitle, adDetail, adFile, item('show-team')]) input.disabled = !working;
-  item('show-ad').disabled = !working;
+  for (const input of [boardTeam, adFile, adInterval, item('show-team')]) input.disabled = !working;
+  // Text fields stay enabled while requests run, so typing is never interrupted.
+  for (const input of [presentationTarget, tournamentTarget, ...nameFieldList]) input.disabled = !state;
+  item('discard-names').hidden = !namesDirty();
+  item('show-ad').disabled = !working || !state?.adImages?.length;
   item('hide-team').disabled = !working || !state?.boards.team.visible;
   item('hide-ad').disabled = !working || !state?.boards.ad.visible;
-  const hasResults = working && !!state?.results;
-  for (const control of [...resultInputs, item('result-page'), item('result-preview'), item('result-send')]) control.disabled = !hasResults;
-  item('result-return').disabled = !working || !state?.resultOnAir;
+  renderAdList(working);
+  for (const input of Object.values(infoInputs)) input.disabled = !state;
+  item('save-tournament-info').disabled = !working || !infoChanged();
+  previewBackgroundFile.disabled = !working;
+  item('reset-preview-background').disabled = !working;
+  for (const button of sceneButtons) {
+    button.disabled = !state || pending || (isResult(button.dataset.scene) && !state.results?.[button.dataset.scene]?.length);
+  }
+  item('result-page').disabled = !state?.results || pending;
+  item('waiting-editor').disabled = !state || pending;
+  item('stop-wait-clock').disabled = !waitingEndsAt;
+  const canPublish = state && (!isResult(previewScene) || state.results?.[previewScene]?.length);
+  item('publish-scene').disabled = !working || !canPublish || !hasSceneChanges();
   item('finish-demo').disabled = !working || state?.preparing || state?.finished;
   rosterControls.render(state, working);
   overstatControls.render(state, working);
-  if (state?.overstat?.enabled) {
-    item('roster-intro').hidden = true;
-    item('lineup-form').hidden = true;
+  let registered = 0;
+  for (const { slot, input, remove, image, placeholder, badge } of logoSlots) {
+    const key = state?.tournamentLogos?.[slot];
+    if (key) registered += 1;
+    input.disabled = !working;
+    remove.disabled = !working;
+    remove.hidden = !key;
+    setImage(image, placeholder, key ? `/tournament-logo?slot=${slot}&v=${key}` : null);
+    badge.textContent = key ? '登録済み' : '未登録';
+    badge.classList.toggle('is-visible', !!key);
+  }
+  item('logo-count').textContent = `${registered} / ${logoSlots.length} 登録済み`;
+  if (state) item('roster').hidden = !!state.overstat?.enabled;
+}
+
+function setImage(image, placeholder, source) {
+  image.hidden = !source;
+  placeholder.hidden = !!source;
+  if (source && image.getAttribute('src') !== source) image.src = source;
+  if (!source) image.removeAttribute('src');
+}
+
+function tournamentInfo() {
+  const info = { tournament: state?.presentation.tournament ?? '', division: state?.presentation.division ?? '' };
+  if (!info.tournament && state?.overstat?.enabled) info.tournament = (state.results?.source?.title ?? '').slice(0, 64);
+  return info;
+}
+
+function infoChanged() {
+  if (!state) return false;
+  return Object.entries(infoInputs).some(([key, input]) => input.value.trim() !== (state.presentation[key] ?? ''));
+}
+
+function renderTournamentInfo() {
+  const key = JSON.stringify([state.presentation.tournament, state.presentation.division]);
+  if (infoKey !== key) {
+    infoKey = key;
+    for (const [name, input] of Object.entries(infoInputs)) input.value = state.presentation[name] ?? '';
+  }
+  const info = tournamentInfo();
+  item('waiting-tournament-label').textContent = info.tournament || '未設定';
+  item('waiting-division-label').textContent = info.division || '未設定';
+}
+
+function isResult(scene) {
+  return scene === 'match' || scene === 'series';
+}
+
+function waitingDraft() {
+  const fields = Object.fromEntries(Object.entries(waitingInputs).map(([key, input]) => [key, input.value.trim()]));
+  return { ...tournamentInfo(), ...fields, endsAt: waitingEndsAt };
+}
+
+function initializeWaiting() {
+  if (waitingInitialized) return;
+  const published = state.program.waiting;
+  const linked = state.overstat?.enabled;
+  const defaults = linked ? {} : { nextMatch: String(state.matchNumber + 1), map: state.nextMap };
+  for (const [key, input] of Object.entries(waitingInputs)) input.value = ((published ?? defaults)[key] ?? '').slice(0, input.maxLength > 0 ? input.maxLength : 64);
+  waitingEndsAt = published?.endsAt ?? 0;
+  waitingInitialized = true;
+}
+
+function sceneSelection() {
+  if (isResult(previewScene)) return { scene: previewScene, page: resultPage, resultRef: state.resultRef };
+  if (previewScene === 'waiting') return { scene: previewScene, waiting: waitingDraft() };
+  return { scene: previewScene };
+}
+
+function presentationEntries() {
+  return [state.presentation.live, state.presentation.result].filter(Boolean);
+}
+
+function pruneNameDrafts() {
+  const entries = presentationEntries();
+  if (nameDrafts.day === state.presentation.day) nameDrafts.day = null;
+  for (const [key, draft] of Object.entries(nameDrafts.matches)) {
+    const entry = entries.find(candidate => candidate.key === key);
+    if (!entry || (draft.match === entry.match && draft.map === entry.map)) delete nameDrafts.matches[key];
   }
 }
 
-function renderResults() {
-  const pageCount = state.results ? Math.ceil(state.results[resultMode].length / 20) : 0;
+function namesDirty() {
+  return !!state && (nameDrafts.day !== null || Object.keys(nameDrafts.matches).length > 0);
+}
+
+function namesPayload() {
+  if (!namesDirty()) return undefined;
+  return { day: nameDrafts.day ?? state.presentation.day, matches: { ...nameDrafts.matches } };
+}
+
+function previewNames() {
+  if (!state || !namesDirty()) return null;
+  const matches = Object.fromEntries(presentationEntries().map(entry => [entry.key, nameDrafts.matches[entry.key] ?? { match: entry.match, map: entry.map }]));
+  return { day: nameDrafts.day ?? state.presentation.day, matches };
+}
+
+function hasSceneChanges() {
+  const { program } = state;
+  if (previewScene !== program.scene) return true;
+  if (namesDirty()) return true;
+  if (JSON.stringify(program.logos ?? {}) !== JSON.stringify(state.tournamentLogos ?? {})) return true;
+  if (program.roster && JSON.stringify(program.roster) !== JSON.stringify(state.roster)) return true;
+  if (previewScene === 'game' && program.presentation && JSON.stringify(program.presentation) !== JSON.stringify(state.presentation.live)) return true;
+  if (previewScene === 'waiting') return JSON.stringify(waitingDraft()) !== JSON.stringify(program.waiting);
+  return isResult(previewScene) && (resultPage !== program.page || state.resultRef !== program.resultRef);
+}
+
+function renderScene() {
+  const pageCount = isResult(previewScene) ? Math.ceil((state.results?.[previewScene].length ?? 0) / 20) : 0;
   const pageSelect = item('result-page');
-  if (pageCount === 0) previewingResult = false;
   resultPage = Math.min(resultPage, pageCount || 1);
   item('result-page-row').hidden = pageCount < 2;
   if (pageSelect.options.length !== pageCount) {
     pageSelect.replaceChildren(...Array.from({ length: pageCount }, (_, index) => new Option(`${index + 1} / ${pageCount}`, index + 1)));
   }
   pageSelect.value = String(resultPage);
-  item('result-preview').textContent = previewingResult ? 'プレビューを閉じる' : 'プレビュー';
-  item('result-preview').setAttribute('aria-pressed', String(previewingResult));
-  const onAirLabel = state.resultOnAir?.mode === 'series' ? '総合順位' : '試合結果';
-  const status = item('result-status');
-  status.textContent = state.resultOnAir ? `${onAirLabel}を送出中` : state.results ? '表示できます'
-    : state.overstat?.enabled ? '結果待ち' : state.preparing ? '試合準備中' : '試合中';
-  status.classList.toggle('is-visible', !!state.resultOnAir);
-  const selection = previewingResult ? { mode: resultMode, page: resultPage } : null;
-  const key = selection ? `${selection.mode}/${selection.page}` : '';
+  for (const button of sceneButtons) button.setAttribute('aria-pressed', String(button.dataset.scene === previewScene));
+  item('waiting-editor').hidden = previewScene !== 'waiting';
+  item('preview-background-controls').hidden = previewScene !== 'game';
+  item('on-air-scene').textContent = sceneLabels[state.program.scene];
+  item('scene-status').textContent = !connected ? '再接続中' : hasSceneChanges() ? '未反映' : '反映済み';
+  const selection = sceneSelection();
+  const playback = selection.scene === 'series' && selection.resultRef === previewPlayback?.resultRef ? previewPlayback : null;
+  const draft = previewNames();
+  const key = JSON.stringify([selection, playback?.transition.startsAt, draft]);
   if (key !== previewSelectionKey) {
-    item('program-preview').contentWindow?.postMessage({ type: 'result-preview', selection }, location.origin);
+    item('program-preview').contentWindow?.postMessage({ type: 'scene-preview', selection, playback, draft }, location.origin);
     previewSelectionKey = key;
   }
 }
 
+// The on-air sponsor list is a snapshot from the last "表示する", so compare against it.
+function adOutdated() {
+  const ad = state?.boards.ad;
+  return !!ad?.visible && (JSON.stringify(ad.imageKeys) !== JSON.stringify(state.adImages) || ad.intervalSec !== state.adIntervalSec);
+}
+
 function renderAdAsset() {
-  const file = adFile.files[0];
-  const saved = !!state?.boards.ad.imageKey;
-  item('ad-file-status').textContent = file ? file.name : dropAdImage ? '次の送出で画像を外す' : saved ? '画像設定済み' : 'PNG / JPEG / WebP · 2 MBまで';
-  item('clear-ad-file').hidden = !file && (!saved || dropAdImage);
+  const keys = state?.adImages ?? [];
+  const ad = state?.boards.ad;
+  const outdated = adOutdated();
+  setImage(item('ad-thumb-image'), item('ad-thumb-empty'), keys[0] ? `/ad-image?v=${encodeURIComponent(keys[0])}` : null);
+  item('ad-summary').textContent = keys.length ? `${keys.length}枚 · ${state.adIntervalSec}秒ごとに切り替え（0.5秒フェード）` : '';
+  if (outdated) item('ad-board-status').textContent = '表示中・前の設定';
+  item('show-ad').textContent = outdated ? '新しい設定で表示し直す' : '表示する';
+  if (!readingAdImage) item('ad-file-status').textContent = keys.length ? `登録済み · あと${maxAdImages - keys.length}枚追加できます` : 'PNG / JPEG / WebP · 2 MBまで · 推奨 302×114';
+  item('ad-count').textContent = `${keys.length} / ${maxAdImages} 枚`;
+  item('ad-empty').hidden = keys.length > 0;
+  const status = item('sponsor-status');
+  status.textContent = !keys.length ? '未登録' : outdated ? '配信は前の設定' : ad.visible ? '配信に表示中' : `${keys.length}枚 登録済み`;
+  status.classList.toggle('is-visible', keys.length > 0);
+  if (document.activeElement !== adInterval) adInterval.value = state.adIntervalSec;
+}
+
+// Rebuilds the rows only when the list changes, so a file picker that is open is not thrown away.
+function renderAdList(working) {
+  const keys = state?.adImages ?? [];
+  const onAir = new Set(state?.boards.ad.visible ? state.boards.ad.imageKeys : []);
+  const listKey = JSON.stringify(keys);
+  if (listKey !== adListKey) {
+    adListKey = listKey;
+    item('ad-list').replaceChildren(...keys.map(createAdItem));
+  }
+  for (const [index, row] of [...item('ad-list').children].entries()) {
+    row.querySelector('h3').textContent = `広告 ${index + 1}`;
+    row.querySelector('.badge').hidden = !onAir.has(row.dataset.key);
+    row.querySelector('input').disabled = !working;
+    row.querySelector('.danger').disabled = !working;
+  }
+}
+
+function createAdItem(key) {
+  const row = element('li', undefined, 'ad-item card');
+  row.dataset.key = key;
+  const thumb = element('div', undefined, 'ad-thumb');
+  const picture = element('img');
+  picture.alt = '';
+  picture.src = `/ad-image?v=${encodeURIComponent(key)}`;
+  thumb.append(picture);
+  const heading = element('div', undefined, 'sub-heading');
+  heading.append(element('h3'), element('span', '配信中', 'badge is-live'));
+  const picker = element('div', undefined, 'file-picker');
+  const replace = element('label', '差し替え', 'button');
+  const input = element('input');
+  input.type = 'file';
+  input.accept = 'image/png,image/jpeg,image/webp';
+  replace.append(input);
+  const remove = element('button', '削除', 'quiet-button danger');
+  remove.type = 'button';
+  picker.append(replace, remove);
+  row.append(thumb, element('div', undefined, 'ad-item-body'));
+  row.lastElementChild.append(heading, picker);
+  input.addEventListener('change', async () => {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    const image = await readAdFile(file);
+    if (image && await send('replaceAdImage', { key, image })) item('sponsor-message').textContent = '広告画像を差し替えました。配信中の広告は「表示し直す」を押すまで前の設定のままです。';
+    renderAdAsset();
+  });
+  remove.addEventListener('click', async () => {
+    item('sponsor-message').textContent = '';
+    if (await send('removeAdImage', { key })) item('sponsor-message').textContent = '広告画像を削除しました。';
+  });
+  return row;
+}
+
+function currentNameEntry() {
+  const settings = state.presentation;
+  presentationTarget.options[1].disabled = tournamentTarget.options[1].disabled = !settings.result;
+  if (!settings.result) presentationTarget.value = 'live';
+  tournamentTarget.value = presentationTarget.value;
+  return settings[presentationTarget.value];
+}
+
+function renderPresentation() {
+  pruneNameDrafts();
+  const entry = currentNameEntry();
+  const draft = nameDrafts.matches[entry.key];
+  const values = { day: nameDrafts.day ?? state.presentation.day, match: draft?.match ?? entry.match, map: draft?.map ?? entry.map };
+  for (const [key, field] of [...Object.entries(presentationFields), ...Object.entries(tournamentNameFields)]) {
+    // Never rewrite the field being typed in; its value already is the draft.
+    if (document.activeElement !== field && field.value !== values[key]) field.value = values[key];
+  }
+  presentationFields.match.placeholder = tournamentNameFields.match.placeholder = entry.defaultMatchLabel ?? entry.matchLabel;
+  presentationFields.map.options[0].textContent = entry.autoMapLabel ? `自動（${entry.autoMapLabel}）` : '自動（取得したマップ）';
+  const status = namesDirty() ? '未反映の変更があります' : '';
+  item('presentation-status').textContent = status;
+  item('tournament-name-status').textContent = status;
 }
 
 function renderBoards() {
   const { team, ad } = state.boards;
-  const boardTeams = [...(state.preparing ? state.roster : state.teams)].sort((a, b) => a.id.localeCompare(b.id));
+  const useRoster = state.preparing || state.overstat.enabled;
+  const boardTeams = [...(useRoster ? state.roster : state.teams)].sort((a, b) => a.id.localeCompare(b.id));
   const nextOptions = boardTeams.map(entry => `${entry.id} · ${entry.name}`);
   if ([...boardTeam.options].map(option => option.text).join('\n') !== nextOptions.join('\n')) {
     const previous = boardTeam.value;
@@ -114,11 +338,6 @@ function renderBoards() {
     const candidate = previous || team.teamId;
     if (boardTeams.some(entry => entry.id === candidate)) boardTeam.value = candidate;
   }
-  if (!publishedAd || (adTitle.value === publishedAd.title && adDetail.value === publishedAd.detail)) {
-    adTitle.value = ad.title;
-    adDetail.value = ad.detail;
-  }
-  publishedAd = ad;
   for (const [id, board] of [['team', team], ['ad', ad]]) {
     const status = item(`${id}-board-status`);
     status.textContent = board.visible ? '表示中' : '非表示';
@@ -130,25 +349,27 @@ function renderBoards() {
 function render() {
   connection.classList.toggle('is-ready', connected);
   connection.lastElementChild.textContent = connected ? 'ローカル接続' : state ? '再接続中' : '接続中';
+  if (state) renderScene();
   renderControls();
   if (!state) return;
-  renderResults();
+  renderPresentation();
+  renderTournamentInfo();
+  item('reset-preview-background').hidden = !state.previewBackgroundKey;
+  item('preview-background-status').textContent = state.previewBackgroundKey ? '背景画像を設定済み' : 'PNG / JPEG / WebP · 10 MBまで';
   const linked = !!state.overstat?.enabled;
   for (const id of ['ticker-controls', 'simulation-panel', 'activity-panel', 'leaderboard-panel', 'finish-demo']) item(id).hidden = linked;
 
-  item('match-label').textContent = linked ? (state.results ? `GAME ${state.results.matchNumber}` : '')
-    : `MATCH ${String(state.matchNumber + Number(state.preparing)).padStart(2, '0')}`;
+  item('match-label').textContent = state.presentation.live.matchLabel;
   item('match-phase').textContent = linked ? 'Overstat連携' : state.preparing ? '試合準備中' : '模擬試合';
-  item('map-label').textContent = linked ? state.results?.map ?? '' : state.preparing ? state.nextMap : state.map;
-  feed.textContent = !connected ? '接続待ち' : previewingResult ? 'リザルトのプレビュー' : state.resultOnAir ? 'リザルト送出中'
-    : linked ? 'リザルト送出待ち' : state.visible ? '順位帯 ON' : '順位帯 OFF';
-  feed.parentElement.classList.toggle('is-ready', connected && !previewingResult && ((!linked && state.visible) || !!state.resultOnAir));
-  feed.parentElement.classList.toggle('is-hidden', connected && !previewingResult && !state.resultOnAir && !state.visible);
-  const showingResults = previewingResult || !!state.resultOnAir;
-  item('remaining-label').textContent = showingResults ? '試合終了後のリザルト' : linked ? 'Overstat連携' : state.preparing ? '試合準備中'
+  item('map-label').textContent = state.presentation.live.mapLabel;
+  feed.textContent = !connected ? '接続待ち' : sceneLabels[previewScene];
+  feed.parentElement.classList.toggle('is-ready', connected);
+  const showingGame = previewScene === 'game';
+  item('remaining-label').textContent = !showingGame ? (isResult(previewScene) && !state.results ? 'リザルトの取得待ち' : '')
+    : linked ? 'Overstat連携' : state.preparing ? '試合準備中'
     : state.stale || !connected ? '更新停止' : state.finished ? '試合終了' : `${state.remaining} 部隊残存`;
-  item('page-label').textContent = showingResults || linked || state.preparing ? '' : `${String(state.page).padStart(2, '0')} / ${String(state.totalPages).padStart(2, '0')}`;
-  item('pagination').style.visibility = showingResults || linked || state.preparing ? 'hidden' : '';
+  item('rotation-page').hidden = linked || state.preparing;
+  item('page-label').textContent = linked || state.preparing ? '' : `${String(state.page).padStart(2, '0')} / ${String(state.totalPages).padStart(2, '0')}`;
   item('pagination').replaceChildren(...Array.from({ length: state.totalPages }, (_, index) => {
     const mark = element('span');
     mark.classList.toggle('current', index + 1 === state.page);
@@ -186,21 +407,12 @@ function render() {
   renderBoards();
 }
 
-function updateProgress(now) {
-  if (state) {
-    const elapsed = state.paused ? 0 : now - receivedAt;
-    const ratio = state.overstat?.enabled || state.preparing || previewingResult || state.resultOnAir ? 0 : Math.max(0, (state.msLeft - elapsed) / (state.interval * 1000));
-    fill.style.transform = `scaleX(${ratio})`;
-  }
-  requestAnimationFrame(updateProgress);
-}
-requestAnimationFrame(updateProgress);
-
 async function send(type, fields = {}) {
   if (!connected || pending) return false;
-  const formErrors = { adBoard: 'ad-error', saveTeam: 'roster-error', startMatch: 'lineup-error',
+  const formErrors = { adBoard: 'ad-error', addAdImage: 'sponsor-error', replaceAdImage: 'sponsor-error', removeAdImage: 'sponsor-error', saveAdInterval: 'sponsor-error', saveTournamentInfo: 'tournament-info-error', saveTeam: 'roster-error', startMatch: 'lineup-error',
     connectOverstat: 'overstat-action-error', stopOverstat: 'overstat-action-error', selectOverstat: 'overstat-action-error',
-    correctOverstat: 'overstat-correction-error' };
+    correctOverstat: 'overstat-correction-error', publishScene: 'scene-error', saveTournamentLogo: 'logo-error',
+    savePreviewBackground: 'preview-background-error' };
   const errorBox = item(formErrors[type] ?? 'error');
   errorBox.hidden = true;
   pending = true;
@@ -239,37 +451,49 @@ interval.addEventListener('change', () => {
 for (const input of modeInputs) {
   input.addEventListener('change', () => send('settings', { mode: input.value, interval: state.interval }));
 }
-for (const input of resultInputs) {
-  input.addEventListener('change', () => {
-    resultMode = input.value;
+for (const button of sceneButtons) {
+  button.addEventListener('click', () => {
+    const nextScene = button.dataset.scene;
+    if (previewScene === nextScene) return;
+    previewPlayback = previewScene === 'match' && nextScene === 'series' && state.results?.match.length
+      ? { resultRef: state.resultRef, results: state.results,
+          transition: { startsAt: Date.now(), ...state.resultTransitionTiming, matchPage: resultPage } }
+      : null;
+    previewScene = nextScene;
+    if (previewScene === 'waiting') initializeWaiting();
     resultPage = 1;
     render();
   });
 }
 item('result-page').addEventListener('change', event => {
+  previewPlayback = null;
   resultPage = Number(event.target.value);
   render();
 });
 item('finish-demo').addEventListener('click', () => send('finishDemo'));
-item('result-preview').addEventListener('click', () => {
-  previewingResult = !previewingResult;
+item('publish-scene').addEventListener('click', async () => {
+  if (pending) return;
+  const names = namesPayload();
+  const sentDrafts = JSON.stringify(nameDrafts);
+  if (await send('publishScene', { ...sceneSelection(), presentation: names }) && JSON.stringify(nameDrafts) === sentDrafts) {
+    nameDrafts.day = null;
+    nameDrafts.matches = {};
+  }
   render();
 });
-item('result-send').addEventListener('click', async () => {
-  if (await send('sendResult', { mode: resultMode, page: resultPage })) {
-    previewingResult = false;
-    render();
-  }
+item('waiting-editor').addEventListener('input', render);
+item('start-wait-clock').addEventListener('click', () => {
+  if (!waitingDuration.reportValidity()) return;
+  waitingEndsAt = Date.now() + waitingDuration.valueAsNumber * 1000;
+  render();
 });
-item('result-return').addEventListener('click', async () => {
-  if (await send('hideResult')) {
-    previewingResult = false;
-    render();
-  }
+item('stop-wait-clock').addEventListener('click', () => {
+  waitingEndsAt = 0;
+  render();
 });
 item('program-preview').addEventListener('load', () => {
   previewSelectionKey = undefined;
-  if (state) renderResults();
+  if (state) renderScene();
 });
 
 item('team-form').addEventListener('submit', event => {
@@ -287,62 +511,232 @@ function readFile(file) {
   });
 }
 
-adFile.addEventListener('change', () => {
-  dropAdImage = false;
+function createLogoSlots() {
+  const slots = {
+    'wide-white': ['横長ロゴ・白', '試合画面の順位帯で使用（黒版が未登録のとき）'],
+    'wide-black': ['横長ロゴ・黒', '試合画面の順位帯で優先して使用'],
+    'square-white': ['正方形シンボル・白', '総合順位の画面で使用'],
+    'square-black': ['正方形シンボル・黒', '現在の配信画面では未使用（予備）'],
+  };
+  return Object.entries(slots).map(([slot, [label, hint]]) => {
+    const card = item('logo-slot-template').content.firstElementChild.cloneNode(true);
+    const input = card.querySelector('input');
+    const picker = card.querySelector('label.button');
+    const remove = card.querySelector('.quiet-button');
+    const image = card.querySelector('img');
+    const placeholder = card.querySelector('.logo-preview span');
+    const badge = card.querySelector('.badge');
+    card.dataset.slot = slot;
+    card.querySelector('h3').textContent = label;
+    card.querySelector('.hint').textContent = hint;
+    input.id = `logo-${slot}`;
+    picker.htmlFor = input.id;
+    image.alt = `${label}のプレビュー`;
+    input.setAttribute('aria-label', `${label}の画像ファイル`);
+    remove.setAttribute('aria-label', `${label}を削除`);
+    input.addEventListener('change', async () => {
+      const file = input.files[0];
+      input.value = '';
+      if (!file) return;
+      const data = await readLogoFile(file);
+      if (data && await send('saveTournamentLogo', { slot, image: data })) item('logo-status').textContent = `${label}を保存しました。プレビューで確認し、「本番へ反映」で配信に出ます。`;
+    });
+    remove.addEventListener('click', async () => {
+      item('logo-status').textContent = '';
+      if (await send('saveTournamentLogo', { slot, image: null })) item('logo-status').textContent = `${label}を削除しました。「本番へ反映」で配信からも外れます。`;
+    });
+    item('logo-slots').append(card);
+    return { slot, input, remove, image, placeholder, badge };
+  });
+}
+
+async function readLogoFile(file) {
+  const errorBox = item('logo-error');
+  errorBox.hidden = true;
+  item('logo-status').textContent = '';
+  if (file.size > 2 * 1024 * 1024) {
+    errorBox.textContent = '大会ロゴは1ファイル2 MB以下にしてください。';
+    errorBox.hidden = false;
+    return null;
+  }
+  const types = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+  const extension = file.name.split('.').at(-1).toLowerCase();
+  const type = Object.values(types).includes(file.type) ? file.type : Object.hasOwn(types, extension) && types[extension];
+  readingLogo = true;
+  renderControls();
+  try {
+    if (!type) throw new Error();
+    const data = await readFile(file.slice(0, file.size, type));
+    const image = new Image();
+    image.src = data;
+    await image.decode();
+    return data;
+  } catch {
+    errorBox.textContent = '画像を読み込めません。SVG・PNG・JPEG・WebP・GIFのファイルを確認してください。';
+    errorBox.hidden = false;
+    return null;
+  } finally {
+    readingLogo = false;
+    renderControls();
+  }
+}
+
+previewBackgroundFile.addEventListener('change', async () => {
+  const file = previewBackgroundFile.files[0];
+  if (!file) return;
+  previewBackgroundFile.value = '';
+  const errorBox = item('preview-background-error');
+  errorBox.hidden = true;
+  readingPreviewBackground = true;
+  renderControls();
+  try {
+    if (file.size > 10 * 1024 * 1024) throw new Error('背景画像は10 MB以下にしてください。');
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('背景画像はPNG・JPEG・WebPを選択してください。');
+    const bitmap = await createImageBitmap(file).catch(() => { throw new Error('背景画像を読み込めません。'); });
+    bitmap.close();
+    const image = await readFile(file);
+    if (!connected) throw new Error('再接続してから画像を選び直してください。');
+    await send('savePreviewBackground', { image });
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  } finally {
+    readingPreviewBackground = false;
+    renderControls();
+  }
+});
+item('reset-preview-background').addEventListener('click', () => send('savePreviewBackground', { image: null }));
+
+// Reads one sponsor image as a data URL. Returns null, after showing the reason, when it cannot be used.
+async function readAdFile(file) {
+  const errorBox = item('sponsor-error');
+  errorBox.hidden = true;
+  item('sponsor-message').textContent = '';
+  if (file.size > 2 * 1024 * 1024) {
+    errorBox.textContent = '広告画像は2 MB以下にしてください。';
+    errorBox.hidden = false;
+    return null;
+  }
+  readingAdImage = true;
+  item('ad-file-status').textContent = `${file.name} を読み込み中…`;
+  renderControls();
+  try {
+    const bitmap = await createImageBitmap(file);
+    bitmap.close();
+    return await readFile(file);
+  } catch {
+    errorBox.textContent = '画像を読み込めません。PNG・JPEG・WebPのファイルを確認してください。';
+    errorBox.hidden = false;
+    return null;
+  } finally {
+    readingAdImage = false;
+    renderControls();
+  }
+}
+
+adFile.addEventListener('change', async () => {
+  const file = adFile.files[0];
+  adFile.value = '';
+  if (!file) return;
+  const image = await readAdFile(file);
+  if (image && await send('addAdImage', { image })) {
+    item('sponsor-message').textContent = state?.boards.ad.visible ? '広告画像を追加しました。配信中の広告は「表示し直す」を押すまで前の設定のままです。' : '広告画像を追加しました。「配信操作」のボード送出から表示できます。';
+  }
   renderAdAsset();
 });
-item('clear-ad-file').addEventListener('click', () => {
-  adFile.value = '';
-  dropAdImage = !!state.boards.ad.imageKey;
-  renderAdAsset();
+adInterval.addEventListener('change', () => {
+  if (!adInterval.checkValidity() || !adInterval.value) {
+    adInterval.reportValidity();
+    adInterval.value = state.adIntervalSec;
+    return;
+  }
+  item('sponsor-message').textContent = '';
+  send('saveAdInterval', { seconds: adInterval.valueAsNumber });
 });
 
-item('ad-form').addEventListener('submit', async event => {
+item('ad-form').addEventListener('submit', event => {
   event.preventDefault();
-  if (readingAdImage) return;
-  const errorBox = item('ad-error');
-  errorBox.hidden = true;
-  const fields = { title: adTitle.value, detail: adDetail.value };
-  const file = adFile.files[0];
-  if (dropAdImage) fields.image = null;
-  if (file) {
-    if (file.size > 2 * 1024 * 1024) {
-      errorBox.textContent = '広告画像は2 MB以下にしてください。';
-      errorBox.hidden = false;
-      return;
-    }
-    readingAdImage = true;
-    renderControls();
-    try {
-      const bitmap = await createImageBitmap(file);
-      bitmap.close();
-      fields.image = await readFile(file);
-    } catch {
-      errorBox.textContent = '画像を読み込めません。PNG・JPEG・WebPのファイルを確認してください。';
-      errorBox.hidden = false;
-      return;
-    } finally {
-      readingAdImage = false;
-      renderControls();
-    }
-  }
-  if (await send('adBoard', fields)) {
-    adFile.value = '';
-    dropAdImage = false;
-    renderAdAsset();
-  }
+  send('adBoard');
 });
+
+item('tournament-info-form').addEventListener('input', renderControls);
+item('tournament-info-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  item('tournament-info-status').textContent = '';
+  const values = Object.fromEntries(Object.entries(infoInputs).map(([key, input]) => [key, input.value.trim()]));
+  if (await send('saveTournamentInfo', values)) item('tournament-info-status').textContent = '保存しました';
+});
+
+const views = [...document.querySelectorAll('[data-view]')];
+function showView(name, { focus, scroll = true } = {}) {
+  if (!views.some(tab => tab.dataset.view === name)) name = 'live';
+  for (const tab of views) {
+    const selected = tab.dataset.view === name;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    item(`view-${tab.dataset.view}`).hidden = !selected;
+  }
+  if (location.hash.slice(1) !== name) history.replaceState(null, '', `#${name}`);
+  if (focus) item(focus)?.scrollIntoView({ block: 'start' });
+  else if (scroll) window.scrollTo({ top: 0 });
+}
+for (const tab of views) {
+  tab.addEventListener('click', () => showView(tab.dataset.view));
+  tab.addEventListener('keydown', event => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!step) return;
+    const next = views[(views.indexOf(tab) + step + views.length) % views.length];
+    next.focus();
+    showView(next.dataset.view);
+  });
+}
+for (const link of document.querySelectorAll('[data-goto]')) {
+  link.addEventListener('click', () => showView(link.dataset.goto, { focus: link.dataset.focus }));
+}
+window.addEventListener('hashchange', () => showView(location.hash.slice(1), { scroll: false }));
+showView(location.hash.slice(1), { scroll: false });
 
 item('reset').addEventListener('click', async () => {
   if (await send('reset')) {
     boardTeam.selectedIndex = [...boardTeam.options].findIndex(option => option.value === state.boards.team.teamId);
-    adTitle.value = '';
-    adDetail.value = '';
-    adFile.value = '';
-    dropAdImage = false;
     item('ad-error').hidden = true;
-    renderAdAsset();
   }
+});
+
+function setNameTarget(value) {
+  presentationTarget.value = value;
+  tournamentTarget.value = value;
+  item('presentation-error').hidden = true;
+  renderPresentation();
+}
+presentationTarget.addEventListener('change', () => setNameTarget(presentationTarget.value));
+tournamentTarget.addEventListener('change', () => setNameTarget(tournamentTarget.value));
+// Both name forms edit the same drafts, so typing in either one updates the other and the preview at once.
+function editName(name, value) {
+  const entry = currentNameEntry();
+  if (name === 'day') {
+    nameDrafts.day = value.trim();
+  } else {
+    const draft = nameDrafts.matches[entry.key] ?? { match: entry.match, map: entry.map };
+    nameDrafts.matches[entry.key] = name === 'match' ? { ...draft, match: value.trim() } : { ...draft, map: value };
+  }
+  pruneNameDrafts();
+  renderPresentation();
+  renderScene();
+  renderControls();
+}
+for (const form of [item('presentation-form'), item('tournament-name-form')]) {
+  form.addEventListener('submit', event => event.preventDefault());
+  form.addEventListener('input', event => {
+    const name = event.target.dataset.name;
+    if (state && name) editName(name, event.target.value);
+  });
+}
+item('discard-names').addEventListener('click', () => {
+  nameDrafts.day = null;
+  nameDrafts.matches = {};
+  for (const field of Object.values(presentationFields)) field.blur();
+  render();
 });
 
 renderControls();
@@ -351,8 +745,16 @@ function connect() {
   stream = new EventSource('/api/stream');
   stream.onmessage = event => {
     connected = true;
-    receivedAt = performance.now();
+    const first = !state;
     state = JSON.parse(event.data);
+    if (first) {
+      const { scene, page } = state.program;
+      if (!isResult(scene) || state.results) {
+        previewScene = scene;
+        resultPage = page ?? 1;
+      }
+      if (previewScene === 'waiting') initializeWaiting();
+    }
     render();
   };
   stream.onerror = () => {

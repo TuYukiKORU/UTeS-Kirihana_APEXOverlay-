@@ -1,0 +1,10 @@
+<svg width="1920" height="45" viewBox="0 0 1920 45" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="Top Leaderboard Overlay">
+<rect id="Leaderboard Right Edge Backing" x="1896" width="24" height="45" fill="#D7D7D7"/>
+<path id="Match Number Plate" d="M314 0H448L428 45H314V0Z" fill="#D7D7D7"/>
+<path id="Tournament Logo Slot" d="M0 0H349L329 45H0V0Z" fill="white"/>
+<path id="Tournament Logo Slot Edge Accent" d="M301 43L299 45H330.444L334 37H329L326.333 43H301Z" fill="#4D4D4D"/>
+<text id="Match Number" data-field="match" data-align="start" data-fit="62" fill="black" style="white-space: pre" xml:space="preserve" font-family="Oswald" font-size="16" letter-spacing="0em"><tspan x="358" y="30.232">MATCH 03</tspan></text>
+<image data-field="tournament-logo" x="16" y="5" width="290" height="35" preserveAspectRatio="xMinYMid meet"/>
+</g>
+</svg>

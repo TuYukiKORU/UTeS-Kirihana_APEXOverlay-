@@ -22,6 +22,20 @@ function upsertTeam(roster, input) {
     throw new Error('この略称は登録済みです。編集するチームを選んでください。');
   }
   const team = { id, name, players, color: roster[position]?.color ?? defaultColor };
+  const tag = input.tag ?? roster[position]?.tag ?? '';
+  if (typeof tag !== 'string' || (tag && !/^[A-Z0-9]{3}$/.test(tag))) {
+    throw new Error('配信用の略称は半角英数字3文字で入力してください。');
+  }
+  if (tag) team.tag = tag;
+  const logo = input.logo === undefined ? roster[position]?.logo : input.logo;
+  const logoScale = input.logoScale ?? roster[position]?.logoScale ?? 100;
+  if (!Number.isInteger(logoScale) || logoScale < 25 || logoScale > 200) {
+    throw new Error('チームロゴの表示倍率は25〜200%で指定してください。');
+  }
+  if (logo) {
+    team.logo = logo;
+    team.logoScale = logoScale;
+  }
   if (position < 0) return [...roster, team];
   return roster.map((entry, index) => index === position ? team : entry);
 }

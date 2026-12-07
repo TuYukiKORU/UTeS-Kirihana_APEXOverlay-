@@ -207,14 +207,16 @@ function resultsFor(source, overrides, number, roster) {
       const team = matches.length === 1 ? matches[0] : null;
       const positionPoints = source.placementPoints[placement];
       const killPoints = score(kills * source.killPoint);
-      return { key: row.key, externalName: row.name, id: team?.id ?? row.name, name: team?.name ?? '', color: team?.color ?? '#f495a2',
+      return { key: row.key, externalName: row.name, id: team?.id ?? row.name, name: team?.name ?? row.name, color: team?.color ?? '#f495a2',
+        previousPoints: history.get(row.key)?.total ?? 0,
         placement, kills, killPoints, positionPoints, adjustment, corrected: !!Object.keys(override).length,
         total: score(positionPoints + killPoints + adjustment) };
     }).sort((a, b) => a.placement - b.placement);
-    const series = new Map([...history].map(([key, row]) => [key, { ...row, previousPoints: row.total, matchPoints: null }]));
+    const series = new Map([...history].map(([key, row]) => [key, { ...row, previousPoints: row.total,
+      positionPoints: null, kills: null, matchPoints: null }]));
     for (const row of match) {
-      const previousPoints = history.get(row.key)?.total ?? 0;
-      series.set(row.key, { id: row.id, name: row.name, color: row.color, previousPoints, matchPoints: row.total, total: score(previousPoints + row.total) });
+      series.set(row.key, { id: row.id, name: row.name, color: row.color, previousPoints: row.previousPoints,
+        key: row.key, positionPoints: row.positionPoints, kills: row.kills, matchPoints: row.total, total: score(row.previousPoints + row.total) });
     }
     if (game.number === target) {
       const sorted = [...series.values()].sort((a, b) => b.total - a.total);

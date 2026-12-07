@@ -1,196 +1,659 @@
 const preview = new URLSearchParams(location.search).get('preview') === '1';
-let previewResult = null;
+const item = id => document.getElementById(id);
+const overlay = item('overlay');
+const cards = item('cards');
+const status = item('status');
+const resultScreen = item('result-screen');
+const resultRows = item('result-rows');
+const waitingScreen = item('waiting-screen');
+const waitingCountdown = item('waiting-countdown');
+const waitingClock = item('waiting-clock');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let previewDraft;
+let previewSelection = { scene: 'game' };
+let previewPlayback;
+let previewBackgroundKey;
+let currentState;
+let lastPage;
+let resultKey;
+let resultEntry;
+let transferCells = [];
+let animationFrame;
+let waitingEndsAt = 0;
+let linkedRotationPage;
+let gameHeader;
+let observedCard;
+let slots;
+let lastScene;
 document.body.classList.toggle('preview', preview);
 
-const overlay = document.querySelector('#overlay');
-const ticker = document.querySelector('#ticker');
-const cards = document.querySelector('#cards');
-const status = document.querySelector('#status');
-const match = document.querySelector('#match');
-const scope = document.querySelector('#scope');
-const tickerHeading = document.querySelector('#ticker-heading');
-const waiting = document.querySelector('#waiting');
-const waitingMap = document.querySelector('#waiting-map');
-const template = document.querySelector('#card-template');
-const teamBoard = document.querySelector('#team-board');
-const boardCode = document.querySelector('#team-code');
-const boardName = document.querySelector('#team-name');
-const boardPlayers = document.querySelector('#team-players');
-const adBoard = document.querySelector('#ad-board');
-const adTitle = document.querySelector('#ad-title');
-const adDetail = document.querySelector('#ad-detail');
-const adCopy = document.querySelector('#ad-copy');
-const adImage = document.querySelector('#ad-image');
-const resultScreen = document.querySelector('#result-screen');
-const slots = Array.from({ length: 4 }, () => {
-  const card = template.content.firstElementChild.cloneNode(true);
-  cards.append(card);
-  return card;
-});
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let lastPage;
-let lastTeamRoster;
-let lastResult;
-let currentState;
+function sizeCanvas() {
+  document.body.style.setProperty('--canvas-scale', Math.min(innerWidth / 1920, innerHeight / 1080));
+}
+window.addEventListener('resize', sizeCanvas);
+sizeCanvas();
 
-function resultNode(tag, value, className) {
-  const node = document.createElement(tag);
-  if (value !== undefined) node.textContent = value;
-  if (className) node.className = className;
-  return node;
+function setupGame() {
+  gameHeader = createDesign('game-header');
+  item('game-header').append(gameHeader.root);
+  observedCard = createDesign('observed', 45.5, 663);
+  item('team-board').append(observedCard.root);
+  slots = [428, 796, 1164, 1532].map(x => {
+    const card = createDesign('ticker', x, 0);
+    // Split the tile into its layers so each can enter on its own: backing, statistics, team identity.
+    const stats = card.fields.total.parentElement.parentElement;
+    const identity = card.fields.rank.parentElement;
+    const backing = stats.previousElementSibling;
+    // A thin parallelogram light streak that sweeps across the tile as it enters.
+    const streak = document.createElementNS(svgNamespace, 'path');
+    streak.setAttribute('d', 'M20 0H34L14 45H0Z');
+    streak.setAttribute('fill', '#fff');
+    streak.setAttribute('opacity', '0');
+    streak.setAttribute('aria-hidden', 'true');
+    backing.after(streak);
+    card.parts = { stats, identity, streak };
+    return card;
+  });
+  cards.append(...slots.map(card => card.root));
 }
 
-function resultTable(rows, match, adjustments) {
-  const table = resultNode('table', undefined, match ? `match-results${adjustments ? ' has-adjustments' : ''}` : 'series-results');
-  const header = resultNode('tr');
-  const headings = match ? ['チーム', '着順', 'キル', '順位点', ...(adjustments ? ['調整点'] : []), '獲得点']
-    : ['順位', 'チーム', '前戦まで', '今試合', '合計点'];
-  for (const heading of headings) {
-    const cell = resultNode('th', heading);
-    cell.scope = 'col';
-    header.append(cell);
-  }
-  table.createTHead().append(header);
-  const body = table.createTBody();
-  for (const team of rows) {
-    const row = body.insertRow();
-    if (match ? team.placement === 1 : team.rank === 1) row.className = 'is-lead';
-    const teamCell = resultNode('td', undefined, 'result-team');
-    const marker = resultNode('i');
-    marker.style.setProperty('--team-color', team.color);
-    teamCell.append(marker, resultNode('strong', team.id), resultNode('span', team.name));
-    if (match) {
-      row.append(teamCell, resultNode('td', team.placement), resultNode('td', team.kills), resultNode('td', team.positionPoints));
-      if (adjustments) row.append(resultNode('td', team.adjustment || '—'));
-    }
-    else row.append(resultNode('td', team.rank), teamCell, resultNode('td', team.previousPoints), resultNode('td', team.matchPoints ?? '—'));
-    row.append(resultNode('td', team.total, 'result-points'));
-  }
-  return table;
+// Tile outline (20px slant) as clip polygons: collapsed on the left, full, collapsed on the right.
+const tileClip = {
+  left: 'polygon(20px 0, 20px 0, 0 45px, 0 45px)',
+  full: 'polygon(20px 0, 388px 0, 368px 45px, 0 45px)',
+  right: 'polygon(388px 0, 388px 0, 368px 45px, 368px 45px)',
+};
+const tickerEase = 'cubic-bezier(.33,1,.68,1)';
+
+function animateTickerPage(previous) {
+  for (const ghost of cards.querySelectorAll('.ticker-ghost')) ghost.remove();
+  for (const effect of cards.getAnimations({ subtree: true })) effect.cancel();
+  const exitMs = 360;
+  // Outgoing tiles: frozen copies collapse to the right, one after another.
+  previous.forEach((ghost, index) => {
+    if (!ghost) return;
+    ghost.classList.add('ticker-ghost');
+    ghost.setAttribute('aria-hidden', 'true');
+    cards.append(ghost);
+    ghost.animate([
+      { clipPath: tileClip.full, transform: 'translateX(0)', opacity: 1 },
+      { clipPath: tileClip.right, transform: 'translateX(6px)', opacity: 0 },
+    ], { duration: exitMs, delay: index * 70, easing: 'cubic-bezier(.32,0,.67,0)', fill: 'both' })
+      .onfinish = () => ghost.remove();
+  });
+  // Incoming tiles: each stretches in from the left along its slant, layers trailing behind.
+  slots.forEach((card, index) => {
+    if (card.root.hasAttribute('hidden')) return;
+    const start = 150 + index * 120;
+    const timing = (delay, duration, easing = tickerEase) => ({ delay: start + delay, duration, easing, fill: 'backwards' });
+    card.root.animate([
+      { clipPath: tileClip.left, transform: 'translateX(-10px)', opacity: 0 },
+      { opacity: 1, offset: .6 },
+      { clipPath: tileClip.full, transform: 'translateX(0)', opacity: 1 },
+    ], timing(0, 720));
+    card.parts.streak.animate([
+      { transform: 'translateX(0)', opacity: 0 },
+      { opacity: .18, offset: .3 },
+      { transform: 'translateX(372px)', opacity: 0 },
+    ], { delay: start + 60, duration: 700, easing: tickerEase });
+    card.parts.identity.animate([
+      { transform: 'translateX(-5px)', opacity: 0 },
+      { transform: 'translateX(0)', opacity: 1 },
+    ], timing(160, 560));
+    card.parts.stats.animate([
+      { transform: 'translateX(-6px)', opacity: 0 },
+      { transform: 'translateX(0)', opacity: 1 },
+    ], timing(240, 560));
+  });
 }
 
-function updateResult(results, selection) {
-  const { mode } = selection;
+function setImage(image, src) {
+  if (src && image.getAttribute('src') !== src) image.src = src;
+  if (!src) image.removeAttribute('src');
+  image.hidden = !src;
+}
+
+function tournamentLogo(logos, slot) {
+  const key = logos[slot];
+  return key ? '/tournament-logo?slot=' + slot + '&v=' + encodeURIComponent(key) : null;
+}
+
+function formatScore(score) {
+  return String(Math.round(score * 10000) / 10000);
+}
+
+function deltaText(score) {
+  return (score >= 0 ? '+' : '−') + formatScore(Math.abs(score));
+}
+
+function resultDesign(results, mode, page, ref, state) {
   const isMatch = mode === 'match';
   const allRows = results[mode];
   const totalPages = Math.ceil(allRows.length / 20);
-  const page = Math.min(Math.floor(selection.page), totalPages);
-  const key = `${results.source?.id ?? 'demo'}/${results.matchNumber}/${mode}/${page}/${results.revision ?? ''}`;
-  if (key === lastResult) return;
-  lastResult = key;
-  const pageRows = allRows.slice((page - 1) * 20, page * 20);
-  const leftSize = pageRows.length > 10 ? Math.ceil(pageRows.length / 2) : pageRows.length;
-  const tables = document.querySelector('#result-tables');
-  tables.classList.toggle('single', leftSize === pageRows.length);
-  const adjustments = isMatch && allRows.some(team => team.adjustment);
-  tables.replaceChildren(resultTable(pageRows.slice(0, leftSize), isMatch, adjustments));
-  if (leftSize < pageRows.length) tables.append(resultTable(pageRows.slice(leftSize), isMatch, adjustments));
+  const pageNumber = Math.max(1, Math.min(page, totalPages));
+  const { day, matchLabel, mapLabel, mapImage } = results.broadcast;
+  const roster = new Map(state.roster.map(team => [team.id, team]));
+  const pageRows = allRows.slice((pageNumber - 1) * 20, pageNumber * 20);
+  const branding = pageRows.map(team => {
+    const info = roster.get(team.id);
+    return [info?.logoKey, info?.tag, info?.logoScale];
+  });
+  const key = JSON.stringify([ref, mode, pageNumber, branding, state.tournamentLogos['square-white'], day, matchLabel, mapLabel, mapImage]);
+  if (key === resultKey) return false;
+  resultKey = key;
+  transferCells = [];
+  resultScreen.dataset.mode = mode;
 
-  const leaders = isMatch ? [results.winner] : allRows.filter(team => team.rank === 1);
-  const lead = leaders[0];
-  const matchLabel = `MATCH ${String(results.matchNumber).padStart(2, '0')}`;
-  document.querySelector('.result-stage').textContent = results.source?.title || '大学対抗部門';
-  document.querySelector('#result-title').textContent = isMatch ? '試合結果' : '総合順位';
-  document.querySelector('#result-match').textContent = isMatch ? matchLabel : `${matchLabel} 終了時点`;
-  document.querySelector('#result-map').textContent = isMatch ? results.map : `${allRows.length} チーム`;
-  document.querySelector('#result-lead-label').textContent = isMatch ? 'マッチ勝者' : leaders.length > 1 ? '同率首位' : '総合首位';
-  document.querySelector('#result-lead-code').textContent = leaders.slice(0, 3).map(team => team.id).join(' / ');
-  document.querySelector('#result-lead-name').textContent = leaders.length === 1 ? lead.name : `${leaders.length}チーム`;
-  document.querySelector('#result-lead-score-label').textContent = isMatch ? '獲得点' : '合計点';
-  document.querySelector('#result-lead-score').textContent = lead.total;
-  document.querySelector('#result-caption').textContent = isMatch
-    ? `獲得点 = キル点（1キル${results.killPoint ?? 1}点） + 順位点${adjustments ? ' + 調整点' : ''}`
-    : '合計点 = 前戦までの点数 + 今試合の獲得点';
-  document.querySelector('#result-pagination').textContent = totalPages > 1 ? `${page} / ${totalPages}` : '';
-}
+  const stage = createDesign(mode + '-stage', 122.43994, isMatch ? 44.295998 : 44.559998);
+  setDesignText(stage.fields.stage, (isMatch ? [day, matchLabel] : [day]).filter(Boolean).join(' / ').toLocaleUpperCase());
+  item('result-stage').replaceChildren(stage.root);
 
-function showStatus(state) {
-  status.classList.toggle('stale', state.stale && !state.preparing);
-  status.textContent = state.preparing ? '大学対抗部門' : state.stale ? '更新停止' : state.finished ? '試合終了' : `残り ${state.remaining} 部隊`;
-}
+  const title = item('result-title');
+  title.setAttribute('aria-label', isMatch ? 'Match Result' : 'Overall Standings');
+  const label = createDesign(mode + '-title', 121, 99.528).root;
+  label.setAttribute('aria-hidden', 'true');
+  title.replaceChildren(label);
 
-function updateBoards(state) {
-  const { team, ad } = state.boards;
-  teamBoard.hidden = !team.visible;
-  if (team.visible) {
-    boardCode.textContent = team.teamId;
-    boardName.textContent = team.name;
-    teamBoard.style.setProperty('--board-color', team.color);
-    const lineup = JSON.stringify(team.players);
-    if (lineup !== lastTeamRoster) {
-      boardPlayers.replaceChildren(...team.players.map(player => {
-        const row = document.createElement('li');
-        row.textContent = player;
-        return row;
-      }));
-      lastTeamRoster = lineup;
+  const mapPanel = item('result-map-panel');
+  mapPanel.hidden = !isMatch || !mapLabel;
+  mapPanel.replaceChildren();
+  if (isMatch && mapLabel) {
+    const art = createDesign('map-art', 1398, 0);
+    const name = createDesign('map-label', 1671.77832, 124.843994);
+    const picture = art.fields['map-art'];
+    if (mapImage === '/map/worldsedge.png') {
+      // The Figma export of this artwork already contains the original fade.
+      picture.parentElement.removeAttribute('mask');
+      for (const [attribute, value] of Object.entries({ x: 0, y: 0, width: 522, height: 189 })) {
+        picture.setAttribute(attribute, value);
+      }
+    } else if (mapImage) {
+      // Use wide scenic artwork with the original fade mask.
+      for (const [attribute, value] of Object.entries({ x: 0, y: 0, width: 522, height: 189, preserveAspectRatio: 'xMidYMid slice' })) {
+        picture.setAttribute(attribute, value);
+      }
     }
+    const scenic = {
+      '/map/stormpoint.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/common/articles/storm-point/updated/barometer-poi.jpg.adapt.1456w.jpg',
+      '/map/olympus.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/common/season-7-olympus/apex-blog-image-olympus-map-02-bonsai.jpg',
+      '/map/edistrict.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/common/articles/welcome-to-edistrict/humbert-labs.png.adapt.1920w.png',
+      '/map/brokenmoon.webp': 'https://p2.bahamut.com.tw/B/2KU/81/82b69472d41345bd42738fd7a71ix815.JPG',
+      '/map/kingscanyon.webp': 'https://media.contentapi.ea.com/content/dam/apex-legends/images/2020/05/apex-legends-screenshot-season5-bna-03-capacitor-before.png',
+    };
+    if (scenic[mapImage]) picture.addEventListener('error', () => setDesignImage(picture, mapImage), { once: true });
+    setDesignImage(picture, scenic[mapImage] || mapImage);
+    setDesignText(name.fields.map, mapLabel.toLocaleUpperCase());
+    mapPanel.append(art.root, name.root);
   }
-  adBoard.hidden = !ad.visible;
-  adTitle.textContent = ad.title;
-  adDetail.textContent = ad.detail;
-  adTitle.hidden = !ad.title;
-  adDetail.hidden = !ad.detail;
-  adCopy.hidden = !ad.title && !ad.detail;
-  adImage.hidden = !ad.imageKey;
-  if (ad.imageKey) {
-    const source = `/ad-image?v=${encodeURIComponent(ad.imageKey)}`;
-    if (adImage.getAttribute('src') !== source) adImage.setAttribute('src', source);
-  } else {
-    adImage.removeAttribute('src');
+
+  setImage(item('result-logo'), isMatch ? null : tournamentLogo(state.tournamentLogos, 'square-white'));
+  const pagination = item('result-pagination');
+  pagination.textContent = totalPages > 1 ? pageNumber + ' / ' + totalPages : '';
+  pagination.hidden = totalPages <= 1;
+
+  // 4th place onward fills the left column top to bottom, then continues in the right column.
+  const leftColumn = Math.ceil(Math.max(0, pageRows.length - 3) / 2);
+  const rows = pageRows.map((team, index) => {
+    const type = index === 0 ? 'lead' : index < 3 ? 'featured' : 'compact';
+    const compact = index - 3;
+    const x = index === 2 ? 957 : compact >= leftColumn ? 957 : 105;
+    const y = index === 0 ? 241 : index < 3 ? 357 : 473 + (compact >= leftColumn ? compact - leftColumn : compact) * 64;
+    const { root, fields } = createDesign(mode + '-' + type, x, y);
+    root.classList.add('result-row', type);
+    root.dataset.team = team.id;
+    setDesignTeam(fields, team, roster.get(team.id), team.rank);
+    setDesignText(fields.pp, team.positionPoints ?? '—');
+    setDesignText(fields.kills, team.kills ?? '—');
+    setDesignText(fields.total, formatScore(isMatch ? team.previousPoints : team.total));
+    if (isMatch) {
+      setDesignText(fields.game, deltaText(team.total));
+      transferCells.push({ delta: fields.game, total: fields.total, points: team.total, previous: team.previousPoints });
+    }
+    prepareCard(root, fields, type);
+    return root;
+  });
+  resultRows.replaceChildren(...rows);
+  const legend = createDesign(mode + '-legend', 1335.67285, 991).root;
+  prepareCard(legend, {}, 'legend');
+  item('result-legend').replaceChildren(legend);
+  return true;
+}
+
+// ---- Result screen motion -------------------------------------------------------------
+// Every card is a parallelogram with the same slope (slant ÷ height), so masks follow that slope.
+const cardSlope = 45.3333 / 102;
+// A plain ease-out (easeOutCubic): no overshoot, no snap.
+const cardEase = 'cubic-bezier(.33,1,.68,1)';
+const cardShapes = { lead: [1711, 102], featured: [859, 102], compact: [836, 50], legend: [458, 50] };
+// Intro: header → map → 1st → 2nd → 3rd → the rest in quick succession (with the legend).
+const introTiming = { header: 0, map: 380, ranks: [850, 1250, 1550], rest: 2350, restStep: 45 };
+// Match → overall: card by card at the same interval, old one out to the right, new one in from the left.
+const cascadeStep = 55;
+const swap = { distance: 28, outMs: 340, inDelay: 160, inMs: 460 };
+
+function slantedPolygon(left, right, top, bottom) {
+  const lean = (bottom - top) * cardSlope / 2;
+  return `M${left + lean} ${top}H${right + lean}L${right - lean} ${bottom}H${left - lean}Z`;
+}
+
+function cardClip(width, height, progress) {
+  const slant = height * cardSlope;
+  const edge = slant + (width - slant) * progress;
+  return `polygon(${slant}px 0, ${edge}px 0, ${edge - slant}px ${height}px, 0 ${height}px)`;
+}
+
+// Wrap a text field in a slanted mask sized to its slot so its content can slide inside it.
+function maskText(root, field) {
+  if (!field) return null;
+  const span = field.querySelector('tspan');
+  const size = Number(field.getAttribute('font-size'));
+  const width = Number(field.dataset.fit) + 6;
+  const x = Number(span.getAttribute('x'));
+  const y = Number(span.getAttribute('y'));
+  const align = field.dataset.align;
+  const left = align === 'middle' ? x - width / 2 : align === 'end' ? x - width : x - 3;
+  const top = y - size * .95;
+  const bottom = y + size * .3;
+  let defs = root.querySelector(':scope > defs');
+  if (!defs) {
+    defs = document.createElementNS(svgNamespace, 'defs');
+    root.prepend(defs);
   }
+  const clip = document.createElementNS(svgNamespace, 'clipPath');
+  clip.id = 'mask-' + ++designInstance;
+  const shape = document.createElementNS(svgNamespace, 'path');
+  shape.setAttribute('d', slantedPolygon(left, left + width, top, bottom));
+  clip.append(shape);
+  defs.append(clip);
+  const holder = document.createElementNS(svgNamespace, 'g');
+  holder.setAttribute('clip-path', 'url(#' + clip.id + ')');
+  field.replaceWith(holder);
+  holder.append(field);
+  return { field, width: width + (bottom - top) * cardSlope };
+}
+
+// Pick out the layers of a result card (or legend) that move on their own.
+function prepareCard(root, fields, type) {
+  const [width, height] = cardShapes[type];
+  const white = root.querySelector('path[fill="white"]');
+  const score = type === 'legend' ? null : white?.parentElement?.parentElement;
+  const names = ['rank', 'tag', 'name'].map(name => maskText(root, fields[name])).filter(Boolean);
+  const numbers = ['pp', 'kills', 'game', 'total'].map(name => maskText(root, fields[name])).filter(Boolean);
+  const logo = fields.logo?.parentElement;
+  root.motion = { width, height, score, names, numbers, logo, type };
+}
+
+function animateCard(root, start, offset = 0) {
+  const { width, height, score, names, numbers, logo, type } = root.motion;
+  const big = type === 'lead' || type === 'featured';
+  const length = big ? 760 : 580;
+  const play = (element, frames, delay, duration, easing = cardEase) => {
+    const effect = element.animate(frames, { delay: start + delay, duration, easing, fill: 'backwards' });
+    effect.currentTime = offset;
+    return effect;
+  };
+  // The card itself stretches out of its left slanted edge while sliding in.
+  play(root, [
+    { clipPath: cardClip(width, height, 0), transform: `translateX(${big ? -16 : -10}px)`, opacity: 0 },
+    { opacity: 1, offset: .5 },
+    { clipPath: cardClip(width, height, 1), transform: 'translateX(0)', opacity: 1 },
+  ], 0, length);
+  // The dark score block, logo and text follow with a short fade and a small drift.
+  const settle = (element, delay, distance = 8) => play(element,
+    [{ transform: `translateX(${-distance}px)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }], delay, length * .7);
+  if (score) settle(score, length * .2, big ? 12 : 8);
+  if (logo) settle(logo, length * .25, 6);
+  names.forEach(({ field }, index) => settle(field, length * .25 + index * 30));
+  numbers.forEach(({ field }, index) => settle(field, length * .35 + index * (big ? 40 : 25)));
+}
+
+function animateHeader(start, offset) {
+  const play = (element, frames, delay, duration, easing = cardEase) => {
+    if (!element) return;
+    const effect = element.animate(frames, { delay: start + delay, duration, easing, fill: 'backwards' });
+    effect.currentTime = offset;
+  };
+  const title = item('result-title').firstElementChild;
+  if (title) {
+    const width = Number(title.getAttribute('width'));
+    const height = Number(title.getAttribute('height'));
+    const reveal = progress => {
+      const lean = height * cardSlope;
+      const edge = -lean + (width + lean * 2) * progress;
+      return `polygon(${-lean}px 0, ${edge}px 0, ${edge - lean}px ${height}px, ${-lean * 2}px ${height}px)`;
+    };
+    play(title, [{ clipPath: reveal(0), transform: 'translateX(-10px)', opacity: 0 }, { opacity: 1, offset: .5 },
+      { clipPath: reveal(1), transform: 'translateX(0)', opacity: 1 }], 0, 760);
+  }
+  const stage = item('result-stage').firstElementChild;
+  if (stage) {
+    play(stage, [{ clipPath: 'inset(0 100% 0 0)', transform: 'translateX(-8px)', opacity: 0 }, { clipPath: 'inset(0 0 0 0)', transform: 'translateX(0)', opacity: 1 }], 120, 640);
+  }
+}
+
+function animateResultIntro(offset = 0) {
+  if (reduceMotion.matches) return;
+  const fade = (element, delay, duration = 650) => {
+    if (!element || element.hidden) return;
+    const effect = element.animate([{ opacity: 0 }, { opacity: 1 }], { delay, duration, easing: 'ease-out', fill: 'backwards' });
+    effect.currentTime = offset;
+  };
+  animateHeader(introTiming.header, offset);
+  fade(item('result-map-panel'), introTiming.map);
+  fade(item('result-logo'), introTiming.map);
+  const rows = [...resultRows.children];
+  rows.forEach((row, index) => {
+    const start = index < 3 ? introTiming.ranks[index] : introTiming.rest + (index - 3) * introTiming.restStep;
+    animateCard(row, start, offset);
+  });
+  const restEnd = introTiming.rest + Math.max(0, rows.length - 3) * introTiming.restStep;
+  const legend = item('result-legend').firstElementChild;
+  if (legend) animateCard(legend, rows.length > 3 ? restEnd : introTiming.rest, offset);
+  fade(item('result-pagination'), restEnd);
+}
+
+// The result elements currently on screen, kept so they can leave after the next screen replaces them.
+function resultSnapshot() {
+  return {
+    rows: [...resultRows.children],
+    title: item('result-title').firstElementChild,
+    stage: item('result-stage').firstElementChild,
+    legend: item('result-legend').firstElementChild,
+    map: item('result-map-panel').hidden ? [] : [...item('result-map-panel').children],
+  };
+}
+
+// Match result → overall standings: slot by slot (title, 1st, 2nd, … legend) at an even interval,
+// the old card fades out to the right while the new one fades in from the left.
+function animateResultCascade(previous, offset = 0) {
+  if (reduceMotion.matches) return;
+  const play = (element, frames, delay, duration, easing, fill) => {
+    const effect = element.animate(frames, { delay, duration, easing, fill });
+    effect.currentTime = offset;
+    return effect;
+  };
+  const leave = (element, holder, delay) => {
+    if (!element) return;
+    element.classList.add('result-ghost');
+    element.setAttribute('aria-hidden', 'true');
+    holder.append(element);
+    play(element, [{ transform: 'translateX(0)', opacity: 1 }, { transform: `translateX(${swap.distance}px)`, opacity: 0 }],
+      delay, swap.outMs, 'cubic-bezier(.32,0,.67,0)', 'both').onfinish = () => element.remove();
+  };
+  const enter = (element, delay) => {
+    if (!element) return;
+    play(element, [{ transform: `translateX(${-swap.distance}px)`, opacity: 0 }, { transform: 'translateX(0)', opacity: 1 }],
+      delay + swap.inDelay, swap.inMs, cardEase, 'backwards');
+  };
+  const header = item('result-stage');
+  const title = item('result-title').firstElementChild;
+  const stage = header.firstElementChild;
+  const legend = item('result-legend').firstElementChild;
+  const rows = [...resultRows.children];
+  leave(previous.title, item('result-title'), 0);
+  leave(previous.stage, header, 0);
+  for (const part of previous.map) leave(part, header, 0);
+  enter(title, 0);
+  enter(stage, 0);
+  const slots = Math.max(rows.length, previous.rows.length);
+  for (let index = 0; index < slots; index++) {
+    const delay = (index + 1) * cascadeStep;
+    leave(previous.rows[index], resultRows, delay);
+    enter(rows[index], delay);
+  }
+  const legendDelay = (slots + 1) * cascadeStep;
+  leave(previous.legend, item('result-legend'), legendDelay);
+  enter(legend, legendDelay);
+  if (!item('result-logo').hidden) play(item('result-logo'), [{ opacity: 0 }, { opacity: 1 }], 0, 600, 'ease-out', 'backwards');
+}
+
+function updateTransferredScores(progress) {
+  for (const cell of transferCells) {
+    const decimals = String(cell.points).split('.')[1]?.length ?? 0;
+    const scale = 10 ** decimals;
+    const moved = Math.sign(cell.points) * Math.floor(Math.abs(cell.points) * scale * progress + 1e-7) / scale;
+    setDesignText(cell.delta, deltaText(progress >= 1 ? 0 : cell.points - moved));
+    setDesignText(cell.total, formatScore(cell.previous + (progress >= 1 ? cell.points : moved)));
+  }
+}
+
+function renderResult(state, results, selection) {
+  const transition = preview ? previewPlayback?.transition : selection.transition;
+  const elapsed = transition ? Math.max(0, Date.now() - transition.startsAt) : 0;
+  const switchAt = transition ? transition.transferMs + transition.holdMs : 0;
+  const transferring = transition && elapsed < switchAt;
+  const ref = preview ? previewPlayback?.resultRef ?? state.resultRef : selection.resultRef;
+  const mode = transferring ? 'match' : selection.scene;
+  const page = transferring ? transition.matchPage : selection.page;
+  const previous = resultSnapshot();
+  const changed = resultDesign(results, mode, page, ref, state);
+  const entry = mode + ':' + page;
+  if (transferring) {
+    updateTransferredScores(Math.min(1, elapsed / transition.transferMs));
+    animationFrame = requestAnimationFrame(() => renderOutput(currentState));
+  } else if (changed && transition && mode === 'series' && elapsed < switchAt + transition.revealMs) {
+    animateResultCascade(previous, elapsed - switchAt);
+  } else if (changed && entry !== resultEntry) {
+    // A new screen (not just refreshed numbers) plays the full staged intro.
+    animateResultIntro();
+  }
+  resultEntry = entry;
+}
+
+function updateBoards(state, roster, standings) {
+  const { team, ad } = state.boards;
+  item('team-board').hidden = !team.visible;
+  if (team.visible) {
+    const fields = observedCard.fields;
+    const score = standings.find(row => row.id === team.teamId);
+    setDesignTeam(fields, { id: team.teamId, name: team.name }, roster.get(team.teamId), score?.rank);
+    setDesignText(fields.total, score?.total ?? '—');
+    setDesignText(fields.pp, score?.positionPoints ?? '—');
+    setDesignText(fields.kills, score?.kills ?? '—');
+  }
+  item('ad-board').hidden = !ad.visible || !ad.imageKeys.length;
+  updateAdSlides(ad);
+}
+
+// Sponsor images in order. Each change crossfades over 0.5 s (CSS) every intervalSec seconds.
+let adSlides = { signature: '', timer: null, index: 0 };
+function updateAdSlides(ad) {
+  const keys = ad.visible ? ad.imageKeys : [];
+  const signature = JSON.stringify([keys, ad.intervalSec]);
+  if (signature === adSlides.signature) return;
+  clearInterval(adSlides.timer);
+  adSlides = { signature, timer: null, index: 0 };
+  item('ad-slides').replaceChildren(...keys.map((key, index) => {
+    const image = document.createElement('img');
+    image.alt = '広告画像';
+    image.src = '/ad-image?v=' + encodeURIComponent(key);
+    image.classList.toggle('is-active', index === 0);
+    return image;
+  }));
+  if (keys.length > 1) adSlides.timer = setInterval(() => showAdSlide(adSlides.index + 1), ad.intervalSec * 1000);
+}
+
+function showAdSlide(index) {
+  const slides = [...item('ad-slides').children];
+  adSlides.index = index % slides.length;
+  slides.forEach((slide, position) => slide.classList.toggle('is-active', position === adSlides.index));
+}
+
+function updateClock() {
+  if (waitingScreen.hidden || !waitingEndsAt) return;
+  const seconds = Math.max(0, Math.ceil((waitingEndsAt - Date.now()) / 1000));
+  const text = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+  if (waitingClock.textContent !== text) waitingClock.textContent = text;
+}
+
+function updateWaiting(settings) {
+  const { tournament, division, message, nextMatch, map, endsAt } = settings;
+  const labels = { 'waiting-event-name': tournament, 'waiting-division-name': division,
+    'waiting-match-number': nextMatch && 'MATCH ' + nextMatch.padStart(2, '0'), 'waiting-next-map': map };
+  for (const [id, value] of Object.entries(labels)) {
+    item(id).textContent = value;
+    item(id).hidden = !value;
+  }
+  item('waiting-progress').textContent = message || '次の試合を準備中です';
+  item('waiting-next').hidden = !nextMatch && !map;
+  waitingEndsAt = endsAt;
+  waitingCountdown.hidden = !endsAt;
+  updateClock();
+}
+
+function showStatus(stale) {
+  status.hidden = !stale;
+  status.textContent = stale ? '更新停止' : '';
+}
+
+const eliminatedFields = ['logo', 'rank', 'tag', 'name', 'pp', 'kills', 'total'];
+
+function setEliminated(fields, out) {
+  for (const key of eliminatedFields) fields[key]?.classList.toggle('is-out', out);
+}
+
+function updateGame(state) {
+  const linked = state.overstat.enabled;
+  const standings = linked ? state.liveStandings : state.teams;
+  const lineup = new Map(state.roster.map(team => [team.id, team]));
+  const slot = state.tournamentLogos['wide-black'] ? 'wide-black' : 'wide-white';
+  const logo = gameHeader.fields['tournament-logo'];
+  setDesignImage(logo, tournamentLogo(state.tournamentLogos, slot));
+  logo.classList.toggle('light-logo', slot === 'wide-white');
+  item('ticker').hidden = !state.visible;
+  setDesignText(gameHeader.fields.match, state.presentation.live.matchLabel);
+  const preparing = !linked && state.preparing;
+  cards.hidden = preparing;
+  item('waiting').hidden = !preparing;
+  item('waiting-map').textContent = state.presentation.live.mapLabel;
+  showStatus(!linked && state.stale && !preparing);
+  updateBoards(state, lineup, standings);
+  linkedRotationPage = Math.floor(Date.now() / (state.interval * 1000));
+  const offset = (linkedRotationPage % (Math.ceil(standings.length / 4) || 1)) * 4;
+  const tickerTeams = linked ? standings.slice(offset, offset + 4) : state.pageIds.map(id => standings.find(team => team.id === id));
+  const pageKey = tickerTeams.map(team => team?.id).join(',');
+  const turning = lastPage && lastPage !== pageKey && !reduceMotion.matches;
+  const previousTiles = turning ? slots.map(card => card.root.hasAttribute('hidden') ? null : card.root.cloneNode(true)) : [];
+  for (const [index, card] of slots.entries()) {
+    const team = tickerTeams[index];
+    card.root.toggleAttribute('hidden', !team);
+    if (!team) continue;
+    const fields = card.fields;
+    setDesignTeam(fields, team, lineup.get(team.id), team.rank);
+    setDesignText(fields.pp, team.positionPoints ?? '—');
+    setDesignText(fields.kills, team.kills ?? '—');
+    setDesignText(fields.total, team.total);
+    // Teams already out of the match stay on the board, but their text and logo recede.
+    setEliminated(fields, !linked && !state.finished && team.placement != null);
+  }
+  if (turning) animateTickerPage(previousTiles);
+  else if (lastPage && lastPage !== pageKey) cards.animate([{ opacity: .48 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+  lastPage = pageKey;
+}
+
+const crossfadeMs = 500;
+const sceneElement = scene => ({ game: overlay, match: resultScreen, series: resultScreen, waiting: waitingScreen })[scene];
+
+function startCrossfade(nextScene) {
+  for (const ghost of document.querySelectorAll('.scene-ghost')) ghost.remove();
+  for (const element of [overlay, resultScreen, waitingScreen]) {
+    for (const effect of element.getAnimations()) if (effect.id === 'scene-fade') effect.cancel();
+  }
+  const outgoing = sceneElement(lastScene);
+  if (outgoing && !outgoing.hidden) {
+    // Freeze the outgoing scene as a copy so it can fade out even when the next scene reuses the same element.
+    const ghost = outgoing.cloneNode(true);
+    // Give the copy its own ids so SVG url(#…) references do not point into the now hidden original.
+    // HTML ids stay (CSS uses them; the original comes first, so getElementById still finds it).
+    const ids = new Set([...ghost.querySelectorAll('svg [id]')].map(element => element.id));
+    for (const element of ghost.querySelectorAll('svg, svg *')) {
+      if (ids.has(element.id)) element.id = 'ghost-' + element.id;
+      for (const attr of element.attributes) {
+        if (attr.value.includes('#')) {
+          attr.value = attr.value.replace(/url\(#([^)]+)\)|^#(.+)$/g, (ref, url, href) => {
+            const id = url ?? href;
+            return !ids.has(id) ? ref : url ? 'url(#ghost-' + id + ')' : '#ghost-' + id;
+          });
+        }
+      }
+    }
+    ghost.classList.add('scene-ghost');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.inert = true;
+    document.body.append(ghost);
+    const fadeOut = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: crossfadeMs, easing: 'linear', fill: 'forwards' });
+    fadeOut.onfinish = () => ghost.remove();
+  }
+  const incoming = sceneElement(nextScene);
+  if (incoming) incoming.animate([{ opacity: 0 }, { opacity: 1 }], { id: 'scene-fade', duration: crossfadeMs, easing: 'linear' });
 }
 
 function renderOutput(state) {
-  const resultData = previewResult ? state.results : state.programResults;
-  const result = resultData && (previewResult || state.resultOnAir);
-  overlay.hidden = !!result;
-  resultScreen.hidden = !result;
-  if (result) {
-    updateResult(resultData, result);
-    return;
+  cancelAnimationFrame(animationFrame);
+  if (preview && previewBackgroundKey !== state.previewBackgroundKey) {
+    previewBackgroundKey = state.previewBackgroundKey;
+    if (previewBackgroundKey) document.body.style.setProperty('--preview-background', "url('/preview-background?v=" + encodeURIComponent(previewBackgroundKey) + "')");
+    else document.body.style.removeProperty('--preview-background');
   }
-  lastResult = undefined;
-  ticker.hidden = !!state.overstat?.enabled || (!preview && !state.visible);
-  match.textContent = `MATCH ${String(state.matchNumber + Number(state.preparing)).padStart(2, '0')}`;
-  tickerHeading.textContent = state.preparing ? '試合準備' : '順位速報';
-  scope.textContent = state.preparing ? '' : state.mode === 'series' ? '総合暫定' : '試合暫定';
-  cards.hidden = state.preparing;
-  waiting.hidden = !state.preparing;
-  waitingMap.textContent = state.nextMap;
-  showStatus(state);
-  updateBoards(state);
-  for (const [index, card] of slots.entries()) {
-    const team = state.teams.find(row => row.id === state.pageIds[index]);
-    card.hidden = !team;
-    if (!team) continue;
-    card.dataset.team = team.id;
-    card.style.setProperty('--team', team.color);
-    card.classList.toggle('eliminated', team.placement !== null);
-    card.querySelector('.rank b').textContent = team.rank;
-    card.querySelector('.team-name strong').textContent = team.id;
-    card.querySelector('.team-name span').textContent = team.placement === null ? '生存・保証' : `${team.placement}位確定`;
-    card.querySelector('.kills b').textContent = team.kills;
-    card.querySelector('.placement b').textContent = team.positionPoints;
-    card.querySelector('.points-label').textContent = state.mode === 'series' ? '総合点' : '試合点';
-    card.querySelector('.points b').textContent = team.total;
+  if (!preview) {
+    // On air shows only what was published: names and tournament logos are frozen at "本番へ反映".
+    if (state.program.scene === 'game' && state.program.presentation) state = { ...state, presentation: { ...state.presentation, live: state.program.presentation } };
+    if (state.program.logos) state = { ...state, tournamentLogos: state.program.logos };
+    if (state.program.roster) state = { ...state, roster: state.program.roster };
   }
-  const pageKey = state.pageIds.join(',');
-  if (lastPage && lastPage !== pageKey && !reduceMotion.matches) {
-    cards.animate([{ opacity: .48 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+  if (preview && previewDraft) {
+    const applyDraft = entry => {
+      const draft = entry && previewDraft.matches?.[entry.key];
+      if (!draft) return entry;
+      const names = { 'World’s Edge': 'worldsedge', 'Storm Point': 'stormpoint', 'Olympus': 'olympus', 'E-District': 'edistrict', 'Broken Moon': 'brokenmoon', 'Kings Canyon': 'kingscanyon' };
+      const map = draft.map;
+      return { ...entry, matchLabel: draft.match || entry.defaultMatchLabel, mapLabel: map || entry.autoMapLabel,
+        mapImage: map ? `/map/${names[map]}.${names[map] === 'worldsedge' ? 'png' : 'webp'}` : entry.autoMapImage };
+    };
+    state = { ...state, presentation: { ...state.presentation, live: applyDraft(state.presentation.live) } };
+    if (state.results) state.results = { ...state.results, broadcast: { ...applyDraft(state.results.broadcast), day: previewDraft.day } };
   }
-  lastPage = pageKey;
+  const selection = preview ? previewSelection : state.program;
+  const { scene } = selection;
+  const results = preview ? previewPlayback?.results ?? state.results : state.programResults;
+  const showingResult = (scene === 'match' || scene === 'series') && !!results;
+  const visibleScene = showingResult ? scene : scene === 'game' || scene === 'waiting' ? scene : 'none';
+  const transferPlayback = preview ? previewPlayback?.transition : selection.transition;
+  // Match → series keeps its own score-transfer animation; every other scene change crossfades.
+  if (lastScene && lastScene !== visibleScene && !(lastScene === 'match' && visibleScene === 'series' && transferPlayback)) {
+    startCrossfade(visibleScene);
+  }
+  lastScene = visibleScene;
+  overlay.hidden = scene !== 'game';
+  resultScreen.hidden = !showingResult;
+  waitingScreen.hidden = scene !== 'waiting';
+  if (showingResult) renderResult(state, results, selection);
+  else {
+    resultKey = undefined;
+    resultEntry = undefined;
+    if (scene === 'waiting') updateWaiting(selection.waiting);
+    if (scene === 'game') updateGame(state);
+  }
 }
 
 if (preview) {
   window.addEventListener('message', event => {
-    if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'result-preview') return;
+    if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'scene-preview') return;
     const selection = event.data.selection;
-    previewResult = selection && ['match', 'series'].includes(selection.mode) && Number.isInteger(selection.page) && selection.page > 0
-      ? selection : null;
+    if (!selection || !['game', 'match', 'series', 'waiting'].includes(selection.scene)) return;
+    previewSelection = selection;
+    previewDraft = event.data.draft;
+    const playback = event.data.playback;
+    previewPlayback = selection.scene === 'series' && playback?.resultRef === selection.resultRef ? playback : null;
     if (currentState) renderOutput(currentState);
   });
 }
+
+setInterval(() => {
+  updateClock();
+  if (!overlay.hidden && currentState?.overstat.enabled &&
+    linkedRotationPage !== Math.floor(Date.now() / (currentState.interval * 1000))) updateGame(currentState);
+}, 150);
 
 let stream;
 function connect() {
@@ -199,11 +662,16 @@ function connect() {
     currentState = JSON.parse(event.data);
     renderOutput(currentState);
   };
-  stream.onerror = () => {
-    status.classList.add('stale');
-    status.textContent = '更新停止';
-  };
+  stream.onerror = () => showStatus(true);
 }
-window.addEventListener('pagehide', () => stream.close());
-window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
-connect();
+window.addEventListener('pagehide', () => stream?.close());
+window.addEventListener('pageshow', event => { if (event.persisted && stream) connect(); });
+loadBroadcastDesign().then(() => {
+  setupGame();
+  connect();
+}).catch(error => {
+  console.error(error);
+  overlay.hidden = false;
+  status.hidden = false;
+  status.textContent = 'デザイン素材を読み込めません';
+});

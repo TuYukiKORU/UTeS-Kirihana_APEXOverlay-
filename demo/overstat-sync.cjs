@@ -122,10 +122,14 @@ function createOverstatSync(filename, publish) {
     },
     view(roster) {
       const results = saved.enabled ? resultsFor(saved.source, saved.corrections, number, roster) : null;
+      const latestNumber = saved.source?.matches.at(-1)?.number;
+      const latest = number === null || number === latestNumber ? results
+        : saved.enabled ? resultsFor(saved.source, saved.corrections, latestNumber, roster) : null;
       return {
         status: { enabled: saved.enabled, url: saved.url, running: saved.enabled && running, error: saved.enabled ? error : '',
-          checkedAt: saved.checkedAt, number, revision, games: saved.source?.matches.map(game => ({ number: game.number, map: game.map })) ?? [] },
-        results: results ? { ...results, revision } : null, onAir,
+          checkedAt: saved.checkedAt, number, revision, sourceId: saved.source?.id,
+          games: saved.source?.matches.map(game => ({ number: game.number, map: game.map })) ?? [] },
+        results: results ? { ...results, revision } : null, latest, onAir,
       };
     },
   };

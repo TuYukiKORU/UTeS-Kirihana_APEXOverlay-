@@ -30,12 +30,12 @@ function createMatch(now = Date.now(), roster = sampleRoster()) {
     matchNumber: 3,
     map: maps[0],
     mode: 'series',
-    interval: 6,
+    interval: 10,
     paused: false,
     visible: true,
     boards: {
-      team: { visible: false, teamId: roster[0]?.id },
-      ad: { visible: false, title: '', detail: '', imageKey: null },
+      team: { visible: !!roster[0], teamId: roster[0]?.id, name: roster[0]?.name, color: roster[0]?.color, players: roster[0]?.players?.slice(0, 3) ?? [] },
+      ad: { visible: false, imageKeys: [], intervalSec: 5 },
     },
     stale: false,
     simulating: false,
@@ -115,7 +115,7 @@ function finishMatch(state, now) {
   }
   for (const team of match) {
     series.set(team.id, { id: team.id, name: team.name, color: team.color, previousPoints: team.previousPoints,
-      matchPoints: team.total, total: team.previousPoints + team.total });
+      positionPoints: team.positionPoints, kills: team.kills, matchPoints: team.total, total: team.previousPoints + team.total });
   }
   state.finished = true;
   state.stale = false;
@@ -225,20 +225,16 @@ function applyAction(state, action, now) {
       state.visible = !state.visible;
       break;
     case 'teamBoard': {
-      const candidateTeams = state.preparing ? state.roster : state.teams;
+      const useRoster = state.preparing || action.useRoster;
+      const candidateTeams = useRoster ? state.roster : state.teams;
       const entry = candidateTeams.find(team => team.id === action.team);
       if (!entry) throw new Error('紹介するチームを選んでください。');
-      const players = state.preparing ? selectPlayers(entry, action.players) : entry.players;
+      const players = useRoster ? selectPlayers(entry, action.players ?? entry.players.slice(0, 3)) : entry.players;
       state.boards.team = { visible: true, teamId: entry.id, name: entry.name, color: entry.color, players };
       break;
     }
     case 'adBoard': {
-      if (typeof action.title !== 'string' || action.title.length > 48
-        || typeof action.detail !== 'string' || action.detail.length > 80) throw new Error('広告の文字数を確認してください。');
-      const title = action.title.trim();
-      const detail = action.detail.trim();
-      if (!title && !detail && !action.imageKey) throw new Error('広告のテキストまたは画像を指定してください。');
-      state.boards.ad = { visible: true, title, detail, imageKey: action.imageKey };
+      state.boards.ad = { visible: true, imageKeys: action.imageKeys ?? [], intervalSec: action.intervalSec ?? 5 };
       break;
     }
     case 'hideBoard':
