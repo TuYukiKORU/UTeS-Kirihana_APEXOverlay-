@@ -103,9 +103,6 @@ function createDesign(name, x = 0, y = 0) {
     logo.setAttribute('y', 0);
     clip.append(logo);
   }
-  for (const [field, css] of [['game', 'score-game'], ['total', 'score-total'], ['rank', 'rank'], ['tag', 'team-tag'], ['name', 'team-name']]) {
-    fields[field]?.classList.add(css);
-  }
   return { root, fields };
 }
 

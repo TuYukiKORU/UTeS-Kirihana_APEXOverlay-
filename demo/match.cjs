@@ -42,7 +42,6 @@ function createMatch(now = Date.now(), roster = sampleRoster()) {
     simulationDue: null,
     finished: false,
     results: null,
-    resultOnAir: null,
     events: [],
   };
   resetRotation(state, now);
@@ -190,7 +189,6 @@ function startMatch(state, lineup, now) {
   state.preparing = false;
   state.finished = false;
   state.results = null;
-  state.resultOnAir = null;
   state.stale = false;
   state.paused = false;
   resetRotation(state, now);
@@ -281,11 +279,7 @@ function applyAction(state, action, now) {
       if (!Number.isInteger(action.page) || action.page < 1 || action.page > Math.ceil(state.results[action.mode].length / 20)) {
         throw new Error('表示するページを選んでください。');
       }
-      state.resultOnAir = { mode: action.mode, page: action.page };
       addEvent(state, `${action.mode === 'match' ? '試合結果' : '総合順位'}を送出`, now);
-      break;
-    case 'hideResult':
-      state.resultOnAir = null;
       break;
     case 'reset':
       return createMatch(now, state.roster);
@@ -298,7 +292,7 @@ function applyAction(state, action, now) {
 function view(state, now = Date.now()) {
   return {
     ...Object.fromEntries(['matchNumber', 'map', 'mode', 'interval', 'paused', 'visible', 'stale',
-      'simulating', 'finished', 'events', 'pageIds', 'page', 'boards', 'preparing', 'roster', 'results', 'resultOnAir'].map(key => [key, state[key]])),
+      'simulating', 'finished', 'events', 'pageIds', 'page', 'boards', 'preparing', 'roster', 'results'].map(key => [key, state[key]])),
     nextMap: maps[(maps.indexOf(state.map) + 1) % maps.length],
     remaining: state.finished ? 1 : aliveTeams(state).length,
     totalPages: Math.ceil(state.teams.length / 4),

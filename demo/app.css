@@ -84,7 +84,6 @@ h3, .sub-legend { font-size: 13px; font-weight: 700; color: #f4eff0; }
 /* ---------- Badges & text ---------- */
 .badge { display: inline-block; padding: 3px 7px; background: #352a2e; color: var(--muted); font-size: 11px; font-weight: 650; border-radius: 4px; white-space: nowrap; }
 .badge.is-visible, .badge.is-live { color: var(--accent); background: #462630; }
-.badge.is-error { color: var(--danger); background: #3a2421; }
 .muted { color: var(--muted); font-size: 12px; }
 .hint { color: #9d8d94; font-size: 11px; }
 .board-error { margin-top: 8px; font-size: 12px; color: var(--danger); }
@@ -169,7 +168,6 @@ input[type="range"] { width: 100%; accent-color: #da354f; }
 .board-controls .card .action-row { margin-top: auto; padding-top: 12px; }
 .ad-thumb { display: grid; place-items: center; overflow: hidden; height: 64px; padding: 6px; border: 1px solid var(--field-line); border-radius: 6px; background: #262125; color: var(--muted); font-size: 12px; }
 .ad-thumb img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-.ad-thumb.large { height: auto; aspect-ratio: 302 / 114; max-width: 420px; }
 
 .roster-intro, .lineup-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 9px 14px; }
 .roster-intro .panel-lead { margin: 0; }

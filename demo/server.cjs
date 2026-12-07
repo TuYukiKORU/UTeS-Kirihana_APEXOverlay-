@@ -243,11 +243,14 @@ function setProgram(action, now) {
 
   const { availableResults } = broadcastResults();
   const availableRef = resultReference(availableResults);
-  if (action.resultRef !== undefined && action.resultRef !== availableRef) {
-    throw new Error('リザルトが更新されました。プレビューを確認して再度反映してください。');
+  if (overstat.enabled) {
+    if (!availableResults || !Number.isInteger(action.page) || action.page < 1
+      || action.page > Math.ceil(availableResults[scene].length / 20)) {
+      throw new Error('取得済みのリザルトとページを選んでください。');
+    }
+  } else {
+    state = applyAction(state, { type: 'sendResult', mode: scene, page: action.page }, now);
   }
-  const sendResult = { type: 'sendResult', mode: scene, page: action.page };
-  if (!overstat.action(sendResult, state.roster)) state = applyAction(state, sendResult, now);
   const sameMatch = program.results?.broadcast.key === availableResults.broadcast.key;
   if (scene === 'series' && program.scene === 'match' && sameMatch) {
     const transition = { id: randomUUID(), startsAt: now, ...resultTransitionTiming, matchPage: program.page };
@@ -483,7 +486,7 @@ async function handle(request, response) {
             throw error;
           }
         }
-        setProgram({ ...selection, resultRef: undefined }, now);
+        setProgram(selection, now);
         if (action.type === 'publishScene') programBgm = bgm.settings().assignments;
         snapshotProgramAssets();
         publish();
@@ -505,8 +508,7 @@ async function handle(request, response) {
         publish();
         return json(response, 200, { ok: true });
       }
-      if (overstat.action(action ?? {}, state.roster)) {
-        if (action.type === 'connectOverstat') state.resultOnAir = null;
+      if (overstat.action(action ?? {})) {
         publish();
         return json(response, 200, { ok: true });
       }

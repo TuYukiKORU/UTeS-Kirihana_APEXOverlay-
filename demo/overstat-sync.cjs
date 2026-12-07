@@ -14,7 +14,6 @@ function createOverstatSync(filename, publish) {
   let nextCheck = 0;
   let error = '';
   let number = null;
-  let onAir = null;
   let revision = 0;
   let sequence = 0;
 
@@ -53,7 +52,7 @@ function createOverstatSync(filename, publish) {
   return {
     get enabled() { return saved.enabled; },
     poll,
-    action(action, roster) {
+    action(action) {
       switch (action.type) {
         case 'connectOverstat': {
           const url = tournamentUrl(action.url);
@@ -67,7 +66,6 @@ function createOverstatSync(filename, publish) {
           save({ ...saved, enabled: true, url, archive, source: cached?.source ?? null,
             corrections: cached?.corrections ?? {}, checkedAt: cached?.checkedAt ?? null });
           number = null;
-          onAir = null;
           sequence += 1;
           nextCheck = 0;
           error = '';
@@ -76,7 +74,6 @@ function createOverstatSync(filename, publish) {
         case 'stopOverstat':
           save({ ...saved, enabled: false });
           number = null;
-          onAir = null;
           sequence += 1;
           error = '';
           return true;
@@ -102,18 +99,6 @@ function createOverstatSync(filename, publish) {
           revision += 1;
           return true;
         }
-        case 'sendResult': {
-          const results = resultsFor(saved.source, saved.corrections, number, roster);
-          if (!results || !['match', 'series'].includes(action.mode)
-            || !Number.isInteger(action.page) || action.page < 1 || action.page > Math.ceil(results[action.mode].length / 20)) {
-            throw new Error('取得済みのリザルトとページを選んでください。');
-          }
-          onAir = { mode: action.mode, page: action.page, results: { ...results, revision } };
-          return true;
-        }
-        case 'hideResult':
-          onAir = null;
-          return true;
         case 'kill': case 'eliminate': case 'simulation': case 'finishDemo': case 'reset': case 'prepareMatch': case 'startMatch':
           throw new Error('Overstat連携中は取り込んだ結果を訂正してください。');
         default:
@@ -129,7 +114,7 @@ function createOverstatSync(filename, publish) {
         status: { enabled: saved.enabled, url: saved.url, running: saved.enabled && running, error: saved.enabled ? error : '',
           checkedAt: saved.checkedAt, number, revision, sourceId: saved.source?.id,
           games: saved.source?.matches.map(game => ({ number: game.number, map: game.map })) ?? [] },
-        results: results ? { ...results, revision } : null, latest, onAir,
+        results: results ? { ...results, revision } : null, latest,
       };
     },
   };
