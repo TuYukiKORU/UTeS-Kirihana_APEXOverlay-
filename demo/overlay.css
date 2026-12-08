@@ -32,7 +32,7 @@ body.preview { background: #23372e var(--preview-background, url('/arena.png')) 
 }
 
 /* Figma source canvas: 1920 × 1080. Smaller previews scale the complete canvas. */
-#overlay, .result-screen, .waiting-screen {
+#overlay, .result-screen, .waiting-screen, .champion-screen {
   position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px;
   transform: translate(-50%, -50%) scale(var(--canvas-scale, 1)); overflow: hidden;
 }
@@ -63,6 +63,26 @@ body.preview { background: #23372e var(--preview-background, url('/arena.png')) 
 #result-title { margin: 0; line-height: 0; }
 .result-logo { position: absolute; left: 1720px; top: 37px; width: 139px; height: 139px; object-fit: contain; }
 #result-pagination { position: absolute; left: 105px; top: 1005px; font: 15px Oswald, sans-serif; }
+.mp-outline { fill: none; stroke: #eab640; stroke-width: 4px; pointer-events: none; }
+.figma-layout .mp-tag, .figma-layout .result-placement { filter: none; font: 700 19px "LINE Seed JP", sans-serif; }
+.figma-layout .mp-tag { fill: #5b3500; }
+.figma-layout .result-placement { fill: #3d3934; }
+#match-point-legend { position: absolute; left: 122px; top: 190px; margin: 0; color: #f5cf7c; font: 700 18px "LINE Seed JP", sans-serif; }
+.observed-label { position: absolute; z-index: 1; left: 66px; top: 627px; padding: 5px 12px; background: #262626; color: #fff; font: 700 17px "LINE Seed JP", sans-serif; }
+.observed-label.is-mp { color: #211800; background: #ffd47b; }
+.champion-screen { display: grid; align-content: center; gap: 34px; padding: 85px 120px; background: #1a1a1a; font-family: "LINE Seed JP", sans-serif; border-top: 12px solid #efbd56; }
+.champion-screen header { position: relative; }
+#champion-stage { margin: 0; color: #f5cf7c; font-size: 31px; }
+#champion-heading { margin: 0; font: 700 118px/.98 Oswald, sans-serif; }
+#champion-event-logo { position: absolute; top: 0; right: 0; width: 230px; height: 118px; object-fit: contain; object-position: right center; }
+.champion-team { display: flex; align-items: center; gap: 30px; padding: 30px 65px; background: #f5f5f2; color: #1b1a19; clip-path: polygon(2% 0, 100% 0, 98% 100%, 0 100%); }
+#champion-team-logo { width: 112px; height: 112px; object-fit: contain; }
+#champion-name, #champion-school { display: block; overflow-wrap: anywhere; }
+#champion-name { font-size: 58px; }
+#champion-school { font-size: 26px; }
+#champion-lineup { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; list-style: none; padding: 0; margin: 0; }
+#champion-lineup li { border-left: 5px solid #efbd56; padding: 13px 18px; background: #292929; font-size: 25px; overflow-wrap: anywhere; }
+#champion-score { margin: 0; color: #f5cf7c; font-size: 29px; }
 
 .waiting-screen {
   display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 64px;

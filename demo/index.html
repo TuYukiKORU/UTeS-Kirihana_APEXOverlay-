@@ -8,6 +8,9 @@
   <link rel="stylesheet" href="/app.css">
   <script src="/roster.js" defer></script>
   <script src="/overstat-ui.js" defer></script>
+  <script src="/tournament-ui.js" defer></script>
+  <script src="/liveapi-ui.js" defer></script>
+  <script src="/result-share.js" defer></script>
   <script src="/bgm.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
@@ -62,10 +65,33 @@
               <button type="button" class="button" data-scene="game" aria-pressed="true">試合画面</button>
               <button type="button" class="button" data-scene="match" aria-pressed="false" disabled>試合結果</button>
               <button type="button" class="button" data-scene="series" aria-pressed="false" disabled>総合順位</button>
+              <button type="button" class="button" data-scene="champion" aria-pressed="false" hidden disabled>優勝</button>
               <button type="button" class="button" data-scene="waiting" aria-pressed="false">待機</button>
               <button type="button" class="button" data-scene="slide" aria-pressed="false">スライド</button>
             </div>
             <div id="result-page-row" class="inline-field" hidden><label for="result-page">リザルトのページ</label><select id="result-page"></select></div>
+            <div class="action-row competition-actions">
+              <button type="button" class="button" id="result-next-series" hidden>次の画面へ · 総合順位</button>
+              <button type="button" class="quiet-button" id="show-holding">集計中を表示</button>
+              <button type="button" class="quiet-button" id="restore-program" disabled>前の表示に戻す</button>
+              <button type="button" class="button" id="result-share" disabled>SNS共有</button>
+              <button type="button" class="quiet-button" id="discord-settings" disabled>Discord設定</button>
+            </div>
+            <details class="disclosure on-air-monitor">
+              <summary>送出中の映像を確認</summary>
+              <div class="monitor"><iframe src="/overlay?monitor=1" title="現在のOBS出力" loading="lazy"></iframe></div>
+            </details>
+            <details id="champion-editor" class="roster-editor" hidden>
+              <summary id="champion-summary">優勝チームを確認</summary>
+              <form id="champion-form" class="roster-form">
+                <label>優勝チーム<select id="champion-team" required></select></label>
+                <p id="champion-tie" class="muted" hidden>同率首位です。大会規程で決定した優勝チームを指定してください。</p>
+                <label>学校名<input id="champion-school" maxlength="48" autocomplete="off"></label>
+                <label>出場選手3名（1行に1名）<textarea id="champion-players" rows="3" required></textarea></label>
+                <button id="champion-save" type="submit" class="button">優勝画面を確定</button>
+                <p id="champion-error" class="board-error" role="alert" hidden></p>
+              </form>
+            </details>
             <form id="presentation-form" class="sub-section">
               <div class="sub-heading"><h3>表示名</h3><div class="action-row"><span id="presentation-status" class="muted pending-note" role="status"></span><button type="button" id="discard-names" class="quiet-button" hidden>変更を取り消す</button></div></div>
               <p class="hint field-note">入力内容はプレビューにすぐ反映され、「本番へ反映」を押したときに保存・送出されます。</p>
@@ -110,6 +136,72 @@
           </div>
         </section>
 
+        <section id="competition" class="panel" aria-labelledby="settings-title">
+          <div class="panel-heading"><h2 id="settings-title">大会設定</h2><span id="progress-summary" class="muted" role="status"></span></div>
+          <div class="panel-body">
+            <form id="tournament-form" class="roster-form">
+              <div class="tournament-fields">
+                <label>大会方式<select id="tournament-format"><option value="matchPoint">マッチポイント制（50点）</option><option value="fixed">固定試合数</option></select></label>
+                <label id="tournament-count-field" hidden>予定試合数<input id="tournament-count" type="number" min="1" max="99" value="5" required></label>
+              </div>
+              <div class="board-buttons"><button id="tournament-save" type="submit" class="button">大会設定を保存</button><button id="tournament-start" type="button" class="button primary-button">本番の第1試合を準備</button></div>
+              <p id="tournament-error" class="board-error" role="alert" hidden></p>
+            </form>
+            <details id="replay" class="roster-editor" hidden>
+              <summary>再試合を登録</summary>
+              <form id="replay-form" class="roster-form">
+                <p id="replay-target" class="muted"></p>
+                <label id="replay-scope-field" hidden>対象<select id="replay-scope" required></select></label>
+                <label id="replay-unpublished-field" class="inline-check" hidden><input id="replay-unpublished" type="checkbox" required disabled>無効試合をOverstatに掲載しない</label>
+                <label>理由<select id="replay-reason" required>
+                  <option value="">選択してください</option>
+                  <option value="lobby">サーバーエラーでロビーに参加できない</option>
+                  <option value="early">第1安置収縮終了までに3チーム以上が続行不能</option>
+                  <option value="other">故意によらないその他の続行不能</option>
+                </select></label>
+                <div id="replay-early" hidden>
+                  <label>続行不能チーム数<input id="replay-affected" type="number" min="3" max="20" step="1" disabled required></label>
+                  <label class="inline-check"><input id="replay-before-ring" type="checkbox" disabled required>第1安置収縮終了までに発生した</label>
+                </div>
+                <label>備考<input id="replay-note" maxlength="200"></label>
+                <div class="board-buttons"><button type="submit" id="replay-submit" class="button">この試合を無効にして再試合</button></div>
+              </form>
+            </details>
+          </div>
+        </section>
+        <section id="manual" class="panel manual" aria-labelledby="manual-title" hidden>
+          <div class="panel-heading"><h2 id="manual-title">試合結果を手入力</h2><span id="manual-status" class="badge" role="status"></span></div>
+          <div class="panel-body">
+            <details id="manual-editor" class="roster-editor">
+              <summary id="manual-summary">着順・キル・調整点を入力</summary>
+              <form id="manual-form" novalidate>
+                <div class="overstat-table manual-table"><table><thead><tr><th scope="col">チーム</th><th scope="col">欠場</th><th scope="col">着順</th><th scope="col">キル</th><th scope="col">調整点</th></tr></thead><tbody id="manual-rows"></tbody></table></div>
+                <div class="board-buttons"><button type="submit" class="button primary-button" id="manual-save">結果を確定</button><button type="button" class="quiet-button" id="manual-reload" hidden>確定結果を読み直す</button></div>
+                <p id="manual-error" class="board-error" role="alert" hidden></p>
+              </form>
+            </details>
+          </div>
+        </section>
+        <section id="liveapi" class="panel" aria-labelledby="liveapi-title">
+          <div class="panel-heading"><h2 id="liveapi-title">観戦チームとAPI紐付け</h2><span id="liveapi-status" class="badge" role="status">LiveAPI未接続</span></div>
+          <div class="panel-body roster-form">
+            <p id="liveapi-observed" role="status"></p>
+            <div class="board-buttons">
+              <label class="inline-check"><input id="liveapi-visible" type="checkbox" checked>観戦チームをOBSに表示</label>
+              <label>表示する暫定順位<select id="liveapi-scope"><option value="series">総合</option><option value="match">この試合</option></select></label>
+            </div>
+            <details class="roster-editor" id="liveapi-links" hidden>
+              <summary>LiveAPIの部隊を名簿に紐付ける</summary>
+              <div class="api-bindings" id="liveapi-teams"></div>
+            </details>
+            <details class="roster-editor" id="overstat-links" hidden>
+              <summary>Overstatのチームを名簿に紐付ける</summary>
+              <div class="api-bindings" id="overstat-teams"></div>
+            </details>
+            <p id="liveapi-error" class="board-error" role="alert" hidden></p>
+          </div>
+        </section>
+
         <section class="panel boards" aria-labelledby="boards-title">
           <div class="panel-heading"><h2 id="boards-title">ボード送出</h2><span class="muted">プレビューを経由せず、すぐにOBSへ表示されます</span></div>
           <div class="panel-body board-controls">
@@ -149,6 +241,10 @@
             </div>
             <p id="overstat-error" class="board-error" role="alert" hidden></p>
             <p id="overstat-action-error" class="board-error" role="alert" hidden></p>
+          <div class="overstat-notices" id="overstat-notices" hidden>
+            <p id="overstat-unsent" role="status" hidden></p>
+            <details id="overstat-changes" hidden><summary id="overstat-change-summary"></summary><ul id="overstat-change-list"></ul></details>
+          </div>
             <div class="inline-field" id="overstat-match-row" hidden><label for="overstat-match">使用する試合結果</label><select id="overstat-match"></select></div>
             <details id="overstat-corrections" class="disclosure" hidden>
               <summary>取り込んだ試合結果を訂正</summary>
@@ -257,6 +353,7 @@
               <div class="form-grid three">
                 <label class="field">チーム略称（ID）<input id="roster-code" required maxlength="8" placeholder="例　NOVA" autocomplete="off"><span class="hint">登録後は変更できません</span></label>
                 <label class="field">配信用の3文字略称<input id="roster-tag" maxlength="3" pattern="[A-Za-z0-9]{3}" placeholder="例　NOV" autocomplete="off"><span class="hint">英数字3文字</span></label>
+                <label class="field">学校名（任意）<input id="roster-school" maxlength="48" autocomplete="off"></label>
                 <label class="field">チーム名・学校名<input id="roster-name" required maxlength="32" placeholder="例　ノヴァ工科大" autocomplete="off"></label>
               </div>
             </div>
@@ -398,5 +495,45 @@
       </section>
     </div>
   </main>
+  <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title">
+    <div class="share-heading">
+      <h2 id="share-title">リザルトのSNS共有</h2>
+      <button id="share-close" type="button" class="quiet-button" autofocus>閉じる</button>
+    </div>
+    <div class="share-layout">
+      <div class="share-preview"><img id="share-image" width="1920" height="1080" alt="" hidden></div>
+      <div class="share-details">
+        <div>
+          <p id="share-label" class="share-label"></p>
+          <p class="muted">PNG · 1920 × 1080</p>
+        </div>
+        <a id="share-download" class="button" download hidden>PNGを保存</a>
+        <div class="share-destination">
+          <a id="share-channel" class="share-link" target="_blank" rel="noreferrer" hidden></a>
+          <button id="share-settings" type="button" class="quiet-button">Discord設定</button>
+        </div>
+        <button id="share-post" type="button" class="button primary-button" disabled>Discordに投稿</button>
+        <p id="share-status" role="status" class="share-status"></p>
+        <a id="share-post-link" class="share-link" target="_blank" rel="noreferrer" hidden>Discordの投稿を開く</a>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="discord-dialog" class="share-dialog discord-dialog" aria-labelledby="discord-title">
+    <div class="share-heading">
+      <h2 id="discord-title">Discord設定</h2>
+      <button id="discord-close" type="button" class="quiet-button" autofocus>閉じる</button>
+    </div>
+    <form id="discord-form" class="discord-form">
+      <p class="muted">Discordのサーバー設定 → 連携サービス → ウェブフックで、投稿先のテキストチャンネルを選び、URLをコピーします。</p>
+      <p id="discord-current" class="muted"></p>
+      <label for="discord-webhook">Webhook URL</label>
+      <input id="discord-webhook" type="password" required autocomplete="off" spellcheck="false" maxlength="220" placeholder="https://discord.com/api/webhooks/…">
+      <div class="result-actions">
+        <button id="discord-save" type="submit" class="button primary-button">投稿先を登録</button>
+        <button id="discord-remove" type="button" class="quiet-button" hidden>連携を解除</button>
+      </div>
+      <p id="discord-status" class="share-status" role="status"></p>
+    </form>
+  </dialog>
 </body>
 </html>

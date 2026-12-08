@@ -36,6 +36,9 @@ const times = new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-dig
 let state;
 const rosterControls = createRosterControls(item, send);
 const overstatControls = createOverstatControls(item, send);
+const tournamentControls = createTournamentControls(item, send);
+const liveApiControls = createLiveApiControls(item, send);
+const resultShare = createResultShareControls(item, readFile);
 const logoSlots = createLogoSlots();
 let connected = false;
 let pending = false;
@@ -110,7 +113,8 @@ function stopAudition() {
 function renderControls() {
   const working = connected && !pending && !readingAdImage && !readingLogo && !readingPreviewBackground && !uploadingBgm && !!state;
   const available = working && !state?.preparing && !state?.finished && !state?.stale;
-  for (const id of ['visibility', 'newMatch', 'reset']) item(id).disabled = !working;
+  for (const id of ['visibility', 'reset']) item(id).disabled = !working;
+  item('newMatch').disabled = !working || !state?.canPrepare;
   for (const id of ['pause', 'next', 'signal']) item(id).disabled = !working || state?.preparing;
   for (const id of ['simulation', 'kill', 'eliminate', 'target']) item(id).disabled = !available;
   for (const input of [...modeInputs, interval]) input.disabled = !working;
@@ -127,18 +131,29 @@ function renderControls() {
   previewBackgroundFile.disabled = !working;
   item('reset-preview-background').disabled = !working;
   for (const button of sceneButtons) {
-    button.disabled = !state || pending || (isResult(button.dataset.scene) && !state.results?.[button.dataset.scene]?.length);
+    const scene = button.dataset.scene;
+    if (scene === 'champion') button.hidden = !state?.final?.champion;
+    button.disabled = !state || pending || (isResult(scene) && !state.results?.[scene]?.length)
+      || (scene === 'champion' && !state?.final?.champion);
   }
   item('result-page').disabled = !state?.results || pending;
   item('waiting-editor').disabled = !state || pending;
   item('slide-editor').disabled = !state || pending;
   item('stop-wait-clock').disabled = !waitingEndsAt;
   renderBgmControls(working);
-  const canPublish = state && (!isResult(previewScene) || state.results?.[previewScene]?.length);
+  const canPublish = state && (!isResult(previewScene) || state.results?.[previewScene]?.length)
+    && (previewScene !== 'champion' || !!state.final?.champion);
   item('publish-scene').disabled = !working || !canPublish || !hasSceneChanges();
   item('finish-demo').disabled = !working || state?.preparing || state?.finished;
   rosterControls.render(state, working);
   overstatControls.render(state, working);
+  tournamentControls.render(state, working);
+  liveApiControls.render(state, working);
+  resultShare.render(state, working, previewScene, resultPage);
+  item('result-next-series').hidden = state?.program.scene !== 'match';
+  item('result-next-series').disabled = !working || state?.program.resultRef !== state?.resultRef;
+  item('show-holding').disabled = !working || state?.program.waiting?.message === '集計中';
+  item('restore-program').disabled = !working || !state?.canRestore;
   let registered = 0;
   for (const { slot, input, remove, image, placeholder, badge } of logoSlots) {
     const key = state?.tournamentLogos?.[slot];
@@ -204,6 +219,7 @@ function initializeWaiting() {
 
 function sceneSelection() {
   if (isResult(previewScene)) return { scene: previewScene, page: resultPage, resultRef: state.resultRef };
+  if (previewScene === 'champion') return { scene: previewScene, championToken: state.final?.champion?.token };
   if (previewScene === 'waiting') return { scene: previewScene, waiting: waitingDraft() };
   if (previewScene === 'slide') return { scene: previewScene, slideProfile: slideProfile.value.trim() };
   return { scene: previewScene };
@@ -247,10 +263,12 @@ function hasSceneChanges() {
   if (previewScene === 'game' && program.presentation && JSON.stringify(program.presentation) !== JSON.stringify(state.presentation.live)) return true;
   if (previewScene === 'waiting') return JSON.stringify(waitingDraft()) !== JSON.stringify(program.waiting);
   if (previewScene === 'slide') return slideProfile.value.trim() !== program.slideProfile;
+  if (previewScene === 'champion') return state.final?.champion?.token !== program.champion?.token;
   return isResult(previewScene) && (resultPage !== program.page || state.resultRef !== program.resultRef);
 }
 
 function renderScene() {
+  if (previewScene === 'champion' && !state.final?.champion) previewScene = 'game';
   const pageCount = isResult(previewScene) ? Math.ceil((state.results?.[previewScene].length ?? 0) / 20) : 0;
   const pageSelect = item('result-page');
   resultPage = Math.min(resultPage, pageCount || 1);
@@ -405,10 +423,11 @@ function render() {
   item('reset-preview-background').hidden = !state.previewBackgroundKey;
   item('preview-background-status').textContent = state.previewBackgroundKey ? '背景画像を設定済み' : 'PNG / JPEG / WebP · 10 MBまで';
   const linked = !!state.overstat?.enabled;
-  for (const id of ['ticker-controls', 'simulation-panel', 'activity-panel', 'leaderboard-panel', 'finish-demo']) item(id).hidden = linked;
+  item('ticker-controls').hidden = linked || !state.isDemo;
+  for (const id of ['simulation-panel', 'activity-panel', 'leaderboard-panel', 'finish-demo']) item(id).hidden = linked || !state.isDemo;
 
   item('match-label').textContent = state.presentation.live.matchLabel;
-  item('match-phase').textContent = linked ? 'Overstat連携' : state.preparing ? '試合準備中' : '模擬試合';
+  item('match-phase').textContent = linked ? 'Overstat連携' : state.preparing ? '試合準備中' : state.isDemo ? '模擬試合' : '本番';
   item('map-label').textContent = state.presentation.live.mapLabel;
   feed.textContent = !connected ? '接続待ち' : sceneLabels[previewScene];
   feed.parentElement.classList.toggle('is-ready', connected);
@@ -460,7 +479,10 @@ async function send(type, fields = {}) {
   const formErrors = { adBoard: 'ad-error', addAdImage: 'sponsor-error', replaceAdImage: 'sponsor-error', removeAdImage: 'sponsor-error', saveAdInterval: 'sponsor-error', saveTournamentInfo: 'tournament-info-error', saveTeam: 'roster-error', startMatch: 'lineup-error',
     connectOverstat: 'overstat-action-error', stopOverstat: 'overstat-action-error', selectOverstat: 'overstat-action-error',
     correctOverstat: 'overstat-correction-error', publishScene: 'scene-error', saveTournamentLogo: 'logo-error',
-    savePreviewBackground: 'preview-background-error', assignBgm: 'bgm-error' };
+    savePreviewBackground: 'preview-background-error', assignBgm: 'bgm-error', confirmManualResult: 'manual-error',
+    setTournament: 'tournament-error', startTournament: 'tournament-error', replayMatch: 'tournament-error',
+    confirmChampion: 'champion-error', showSeriesAfterMatch: 'scene-error', showHolding: 'scene-error', restoreProgram: 'scene-error',
+    bindLive: 'liveapi-error', bindOverstat: 'liveapi-error', setLiveVisible: 'liveapi-error', setLiveMode: 'liveapi-error' };
   const errorBox = item(formErrors[type] ?? 'error');
   errorBox.hidden = true;
   pending = true;
@@ -472,7 +494,11 @@ async function send(type, fields = {}) {
       body: JSON.stringify({ type, ...fields }),
       signal: AbortSignal.timeout(8000),
     });
-    if (!response.ok) throw new Error((await response.json()).error);
+    if (!response.ok) {
+      const failure = await response.json();
+      if (type === 'confirmManualResult') tournamentControls.rowErrors(failure.rowErrors);
+      throw new Error(failure.error);
+    }
     return true;
   } catch (error) {
     errorBox.textContent = error.message || '操作を送信できませんでした。';
@@ -519,6 +545,14 @@ item('result-page').addEventListener('change', event => {
   render();
 });
 item('finish-demo').addEventListener('click', () => send('finishDemo'));
+item('result-next-series').addEventListener('click', async () => {
+  if (!await send('showSeriesAfterMatch', { resultRef: state.program.resultRef })) return;
+  previewScene = 'series';
+  resultPage = 1;
+  render();
+});
+item('show-holding').addEventListener('click', () => send('showHolding'));
+item('restore-program').addEventListener('click', () => send('restoreProgram'));
 item('publish-scene').addEventListener('click', async () => {
   if (pending) return;
   if (previewScene === 'waiting' && !waitingInputs.slideProfile.reportValidity()) return;

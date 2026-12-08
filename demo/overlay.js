@@ -1,16 +1,19 @@
-const preview = new URLSearchParams(location.search).get('preview') === '1';
+const options = new URLSearchParams(location.search);
+const preview = options.get('preview') === '1';
+const capture = globalThis.apexCaptureState;
 const item = id => document.getElementById(id);
 const overlay = item('overlay');
 const cards = item('cards');
 const status = item('status');
 const resultScreen = item('result-screen');
 const resultRows = item('result-rows');
+const championScreen = item('champion-screen');
 const waitingScreen = item('waiting-screen');
 const slideScreen = item('slide-screen');
-const programPlayer = preview ? null : createBgmPlayer();
+const programPlayer = preview || capture || options.get('monitor') === '1' ? null : createBgmPlayer();
 const waitingCountdown = item('waiting-countdown');
 const waitingClock = item('waiting-clock');
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const reduceMotion = capture ? { matches: true } : matchMedia('(prefers-reduced-motion: reduce)');
 let previewDraft;
 let previewSelection = { scene: 'game' };
 let previewPlayback;
@@ -27,6 +30,7 @@ let gameHeader;
 let observedCard;
 let slots;
 let lastScene;
+let championKey;
 document.body.classList.toggle('preview', preview);
 
 function sizeCanvas() {
@@ -154,6 +158,47 @@ function deltaText(score) {
   return (score >= 0 ? '+' : '−') + formatScore(Math.abs(score));
 }
 
+function markMatchPoint(root, width, height, team, type, showPlacement) {
+  const compact = height <= 50;
+  if (team.matchPoint) {
+    const border = document.createElementNS(svgNamespace, 'path');
+    const slant = Math.round(height * (type === 'observed' ? .18 : .444));
+    border.setAttribute('d', `M${slant + 3} 2H${width - 3}L${width - slant - 3} ${height - 2}H3Z`);
+    border.setAttribute('class', 'mp-outline');
+    root.append(border);
+  }
+  if (type === 'observed' || (!team.matchPoint && !showPlacement)) return;
+  const label = document.createElementNS(svgNamespace, 'text');
+  label.setAttribute('x', String(type === 'lead' ? 475 : compact ? 520 : 373));
+  label.setAttribute('y', String(compact ? 34 : 27));
+  label.setAttribute('class', team.matchPoint ? 'mp-tag' : 'result-placement');
+  label.textContent = [
+    team.champion ? '優勝' : team.matchPoint ? team.matchPointAtStart ? 'MP' : 'MP 次戦' : null,
+    showPlacement && team.placement != null ? `着順 ${team.placement}` : showPlacement && team.absent ? '欠場' : null,
+  ].filter(Boolean).join(' · ');
+  root.append(label);
+}
+
+function updateChampion(champion, state) {
+  const key = JSON.stringify([champion.token, state.tournamentLogos, state.roster.find(team => team.id === champion.id)?.logoKey]);
+  if (key === championKey) return;
+  championKey = key;
+  item('champion-stage').textContent = [champion.tournament.title, champion.tournament.division, champion.matchLabel].filter(Boolean).join(' · ');
+  item('champion-name').textContent = champion.name || champion.id;
+  item('champion-school').textContent = champion.school && champion.school !== champion.name ? champion.school : '';
+  item('champion-score').textContent = `総合 ${champion.total} 点`;
+  const eventSlot = ['square-white', 'wide-white'].find(slot => state.tournamentLogos[slot]);
+  setImage(item('champion-event-logo'), tournamentLogo(state.tournamentLogos, eventSlot));
+  const team = state.roster.find(entry => entry.id === champion.id);
+  setImage(item('champion-team-logo'), team?.logoKey
+    ? `/team-logo?team=${encodeURIComponent(team.id)}&v=${encodeURIComponent(team.logoKey)}` : null);
+  item('champion-lineup').replaceChildren(...champion.players.map(name => {
+    const player = document.createElement('li');
+    player.textContent = name;
+    return player;
+  }));
+}
+
 function resultDesign(results, mode, page, ref, state) {
   const isMatch = mode === 'match';
   const allRows = results[mode];
@@ -173,7 +218,7 @@ function resultDesign(results, mode, page, ref, state) {
   resultScreen.dataset.mode = mode;
 
   const stage = createDesign(mode + '-stage', 122.43994, isMatch ? 44.295998 : 44.559998);
-  setDesignText(stage.fields.stage, (isMatch ? [day, matchLabel] : [day]).filter(Boolean).join(' / ').toLocaleUpperCase());
+  setDesignText(stage.fields.stage, [day, matchLabel].filter(Boolean).join(' / ').toLocaleUpperCase());
   item('result-stage').replaceChildren(stage.root);
 
   const title = item('result-title');
@@ -224,11 +269,13 @@ function resultDesign(results, mode, page, ref, state) {
     setDesignTeam(fields, team, roster.get(team.id), team.rank);
     setDesignText(fields.pp, team.positionPoints ?? '—');
     setDesignText(fields.kills, team.kills ?? '—');
-    setDesignText(fields.total, formatScore(isMatch ? team.previousPoints : team.total));
+    setDesignText(fields.total, team.absent ? '—' : formatScore(isMatch ? team.previousPoints ?? 0 : team.total));
     if (isMatch) {
-      setDesignText(fields.game, deltaText(team.total));
-      transferCells.push({ delta: fields.game, total: fields.total, points: team.total, previous: team.previousPoints });
+      setDesignText(fields.game, team.absent ? '—' : deltaText(team.total));
+      if (!team.absent) transferCells.push({ delta: fields.game, total: fields.total, points: team.total, previous: team.previousPoints ?? 0 });
     }
+    const [width, height] = cardShapes[type];
+    markMatchPoint(root, width, height, team, type, isMatch && !!results.matchPointThreshold);
     prepareCard(root, fields, type);
     return root;
   });
@@ -236,6 +283,9 @@ function resultDesign(results, mode, page, ref, state) {
   const legend = createDesign(mode + '-legend', 1335.67285, 991).root;
   prepareCard(legend, {}, 'legend');
   item('result-legend').replaceChildren(legend);
+  const mpLegend = item('match-point-legend');
+  mpLegend.hidden = !results.matchPointThreshold;
+  mpLegend.textContent = isMatch ? '獲得点順　 ·　MP＝マッチポイント　 ·　MP 次戦＝次戦から優勝可能' : 'MP＝マッチポイント　 ·　MP 次戦＝次戦から優勝可能';
   return true;
 }
 
@@ -454,7 +504,7 @@ function renderResult(state, results, selection) {
     animationFrame = requestAnimationFrame(() => renderOutput(currentState));
   } else if (changed && transition && mode === 'series' && elapsed < switchAt + transition.revealMs) {
     animateResultCascade(previous, elapsed - switchAt);
-  } else if (changed && entry !== resultEntry) {
+  } else if (!capture && changed && entry !== resultEntry) {
     // A new screen (not just refreshed numbers) plays the full staged intro.
     animateResultIntro();
   }
@@ -463,14 +513,22 @@ function renderResult(state, results, selection) {
 
 function updateBoards(state, roster, standings) {
   const { team, ad } = state.boards;
-  item('team-board').hidden = !team.visible;
-  if (team.visible) {
+  const tracked = state.liveVisible && state.live?.observed;
+  item('team-board').hidden = !tracked && !team.visible;
+  const label = item('observed-label');
+  label.hidden = !tracked;
+  label.classList.toggle('is-mp', !!tracked?.matchPoint);
+  label.textContent = tracked ? `観戦中 · ${state.mode === 'series' ? '総合暫定' : '試合暫定'}${tracked.matchPoint ? ' · MP' : ''}` : '';
+  observedCard.root.querySelector('.mp-outline')?.remove();
+  if (tracked || team.visible) {
     const fields = observedCard.fields;
-    const score = standings.find(row => row.id === team.teamId);
-    setDesignTeam(fields, { id: team.teamId, name: team.name }, roster.get(team.teamId), score?.rank);
+    const score = tracked || standings.find(row => row.id === team.teamId);
+    const id = tracked ? tracked.id ?? '—' : team.teamId;
+    setDesignTeam(fields, { id, name: tracked ? tracked.name : team.name }, roster.get(id), score?.rank);
     setDesignText(fields.total, score?.total ?? '—');
     setDesignText(fields.pp, score?.positionPoints ?? '—');
     setDesignText(fields.kills, score?.kills ?? '—');
+    if (tracked?.matchPoint) markMatchPoint(observedCard.root, 317, 106, tracked, 'observed', false);
   }
   item('ad-board').hidden = !ad.visible || !ad.imageKeys.length;
   updateAdSlides(ad);
@@ -598,11 +656,11 @@ function updateGame(state) {
 }
 
 const crossfadeMs = 500;
-const sceneElement = scene => ({ game: overlay, match: resultScreen, series: resultScreen, waiting: waitingScreen, slide: slideScreen })[scene];
+const sceneElement = scene => ({ game: overlay, match: resultScreen, series: resultScreen, waiting: waitingScreen, slide: slideScreen, champion: championScreen })[scene];
 
 function startCrossfade(nextScene) {
   for (const ghost of document.querySelectorAll('.scene-ghost')) ghost.remove();
-  for (const element of [overlay, resultScreen, waitingScreen, slideScreen]) {
+  for (const element of [overlay, resultScreen, waitingScreen, slideScreen, championScreen]) {
     for (const effect of element.getAnimations()) if (effect.id === 'scene-fade') effect.cancel();
   }
   const outgoing = sceneElement(lastScene);
@@ -663,6 +721,7 @@ function renderOutput(state) {
   const selection = preview ? previewSelection : state.program;
   const { scene } = selection;
   const results = preview ? previewPlayback?.results ?? state.results : state.programResults;
+  const champion = preview ? state.final?.champion?.token === selection.championToken ? state.final?.champion : null : selection.champion;
   const showingResult = (scene === 'match' || scene === 'series') && !!results;
   const visibleScene = sceneElement(scene) && (!['match', 'series'].includes(scene) || showingResult) ? scene : 'none';
   const transferPlayback = preview ? previewPlayback?.transition : selection.transition;
@@ -674,9 +733,11 @@ function renderOutput(state) {
   overlay.hidden = scene !== 'game';
   resultScreen.hidden = !showingResult;
   waitingScreen.hidden = scene !== 'waiting';
+  championScreen.hidden = scene !== 'champion' || !champion;
   updateSlides(slideScreen, scene === 'slide' ? selection.slideProfile : '', 'ACCUP Slides');
   if (programPlayer?.select(visibleScene === 'none' ? null : selection.bgmTrack ?? null)) playProgramBgm();
   if (showingResult) renderResult(state, results, selection);
+  else if (scene === 'champion' && champion) updateChampion(champion, state);
   else {
     resultKey = undefined;
     resultEntry = undefined;
@@ -689,7 +750,7 @@ if (preview) {
   window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'scene-preview') return;
     const selection = event.data.selection;
-    if (!selection || !['game', 'match', 'series', 'waiting', 'slide'].includes(selection.scene)) return;
+    if (!selection || !['game', 'match', 'series', 'waiting', 'slide', 'champion'].includes(selection.scene)) return;
     previewSelection = selection;
     previewDraft = event.data.draft;
     const playback = event.data.playback;
@@ -712,7 +773,7 @@ if (programPlayer) {
 setInterval(() => {
   updateClock();
   if (!overlay.hidden && currentState?.overstat.enabled &&
-    linkedRotationPage !== Math.floor(Date.now() / (currentState.interval * 1000))) updateGame(currentState);
+    linkedRotationPage !== Math.floor(Date.now() / (currentState.interval * 1000))) renderOutput(currentState);
 }, 150);
 
 let stream;
@@ -722,7 +783,10 @@ function connect() {
     currentState = JSON.parse(event.data);
     renderOutput(currentState);
   };
-  stream.onerror = () => showStatus(true);
+  stream.onerror = () => {
+    showStatus(true);
+    if (!item('observed-label').hidden) item('team-board').hidden = true;
+  };
 }
 window.addEventListener('pagehide', () => {
   stream?.close();
@@ -731,7 +795,11 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('pageshow', event => { if (event.persisted && stream) connect(); });
 loadBroadcastDesign().then(() => {
   setupGame();
-  connect();
+  if (capture) {
+    currentState = capture;
+    renderOutput(capture);
+    document.body.dataset.captureReady = 'true';
+  } else connect();
 }).catch(error => {
   console.error(error);
   overlay.hidden = false;

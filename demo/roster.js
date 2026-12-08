@@ -4,6 +4,7 @@ function createRosterControls(item, send) {
   let editing = '';
   const code = item('roster-code');
   const name = item('roster-name');
+  const school = item('roster-school');
   const names = item('roster-players');
   const tag = item('roster-tag');
   const logoInput = item('roster-logo');
@@ -106,6 +107,7 @@ function createRosterControls(item, send) {
     code.readOnly = !!team;
     code.value = team?.id ?? '';
     name.value = team?.name ?? '';
+    school.value = team?.school ?? '';
     names.value = team?.players.join('\n') ?? '';
     tag.value = team?.tag ?? '';
     logoInput.value = '';
@@ -174,9 +176,9 @@ function createRosterControls(item, send) {
 
   function render(state, working) {
     canEdit = working;
-    for (const id of ['save-team', 'new-team', 'cancel-team', 'roster-code', 'roster-name', 'roster-players', 'roster-tag', 'roster-logo']) item(id).disabled = !working || editingLogo;
+    for (const id of ['save-team', 'new-team', 'cancel-team', 'roster-code', 'roster-name', 'roster-school', 'roster-players', 'roster-tag', 'roster-logo']) item(id).disabled = !working || editingLogo;
     renderLogo();
-    item('prepare-match').disabled = !working || !!state?.preparing;
+    item('prepare-match').disabled = !working || !!state?.preparing || !state?.canPrepare;
     item('start-match').disabled = !working || !state?.preparing;
     item('clear-lineup').disabled = !working || !state?.preparing;
     if (!state) return;
@@ -271,7 +273,7 @@ function createRosterControls(item, send) {
     item('roster-save-status').textContent = '';
     const id = code.value.trim().toUpperCase();
     const wasNew = !editing;
-    if (await send('saveTeam', { id, name: name.value, players: names.value.split(/\r?\n/), editing,
+    if (await send('saveTeam', { id, name: name.value, school: school.value, players: names.value.split(/\r?\n/), editing,
       tag: tag.value.trim().toUpperCase(), logo: logoDraft, logoScale: Number(scale.value) })) {
       editing = id;
       fillEditor();

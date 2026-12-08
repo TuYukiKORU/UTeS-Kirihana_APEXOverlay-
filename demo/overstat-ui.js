@@ -10,6 +10,7 @@ function createOverstatControls(item, send) {
   let gameOptions;
   let savingRevision;
   let saveApproved = false;
+  let noticeKey;
 
   function showCorrections() {
     if (!data?.results?.source) return;
@@ -71,6 +72,21 @@ function createOverstatControls(item, send) {
       : '試合終了後のデータを自動取得します';
     item('overstat-error').hidden = !remote.error;
     item('overstat-error').textContent = remote.error;
+    const { unsent, unsentManual, correction } = remote.notices;
+    const nextNotice = JSON.stringify(remote.notices);
+    if (noticeKey !== nextNotice) {
+      noticeKey = nextNotice;
+      item('overstat-notices').hidden = !unsent && !correction;
+      item('overstat-unsent').hidden = !unsent;
+      item('overstat-unsent').textContent = unsent ? `第${unsent}試合${unsentManual ? 'を手入力' : 'を取得'}・未送出` : '';
+      item('overstat-changes').hidden = !correction;
+      item('overstat-change-summary').textContent = correction ? `送出中の第${correction.number}試合に変更があります` : '';
+      item('overstat-change-list').replaceChildren(...(correction?.changes ?? []).map(change => {
+        const entry = document.createElement('li');
+        entry.textContent = change;
+        return entry;
+      }));
+    }
     const hasGames = remote.enabled && remote.games.length > 0;
     item('overstat-match-row').hidden = !hasGames;
     details.hidden = !hasGames;
@@ -79,7 +95,7 @@ function createOverstatControls(item, send) {
     if (gameOptions !== key) {
       gameOptions = key;
       select.replaceChildren(new Option('最新試合に追従', ''), ...[...remote.games].reverse().map(game =>
-        new Option(`GAME ${game.number}${game.map ? ` · ${game.map}` : ''}`, game.number)));
+        new Option(`GAME ${game.number}${game.sourceNumber !== game.number ? ` · Overstat GAME ${game.sourceNumber}` : ''}${game.map ? ` · ${game.map}` : ''}${game.manual ? ' · 手入力' : ''}`, game.number)));
     }
     select.value = remote.number === null ? '' : String(remote.number);
     if (details.open && draft?.number !== state.results?.matchNumber) showCorrections();

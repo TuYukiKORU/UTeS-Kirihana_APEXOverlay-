@@ -10,7 +10,7 @@ const maxBytes = 100 * 1024 * 1024;
 const uploadError = 'MP3・WAV・OGG・M4Aの100 MiB以下の音声ファイルを選択してください。';
 
 function sceneBgmGroup(scene) {
-  if (scene === 'match' || scene === 'series') return 'results';
+  if (scene === 'match' || scene === 'series' || scene === 'champion') return 'results';
   return groups.includes(scene) ? scene : null;
 }
 

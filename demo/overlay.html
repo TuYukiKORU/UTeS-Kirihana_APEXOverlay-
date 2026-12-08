@@ -18,7 +18,7 @@
       <div id="waiting" class="waiting" hidden><strong>まもなく試合開始</strong><span id="waiting-map"></span></div>
     </section>
     <span id="status" class="status" hidden></span>
-    <aside id="team-board" class="team-board" aria-label="チーム紹介" hidden></aside>
+    <aside id="team-board" class="team-board" aria-label="チーム紹介" hidden><span id="observed-label" class="observed-label" hidden></span></aside>
     <aside id="ad-board" class="ad-board" aria-label="広告" hidden><div id="ad-slides" class="ad-slides"></div></aside>
   </main>
   <section id="result-screen" class="result-screen" aria-labelledby="result-title" hidden>
@@ -29,7 +29,13 @@
       <img id="result-logo" class="result-logo" alt="大会ロゴ" hidden>
     </header>
     <div id="result-rows" class="result-rows" aria-live="off"></div>
-    <footer class="result-footer"><span id="result-pagination" hidden></span><div id="result-legend"></div></footer>
+    <footer class="result-footer"><span id="result-pagination" hidden></span><p id="match-point-legend" hidden></p><div id="result-legend"></div></footer>
+  </section>
+  <section id="champion-screen" class="champion-screen" aria-labelledby="champion-heading" hidden>
+    <header><p id="champion-stage"></p><h1 id="champion-heading">CHAMPION</h1><img id="champion-event-logo" alt="大会ロゴ" hidden></header>
+    <div class="champion-team"><img id="champion-team-logo" alt="" hidden><div><strong id="champion-name"></strong><span id="champion-school"></span></div></div>
+    <ul id="champion-lineup" aria-label="出場選手"></ul>
+    <p id="champion-score"></p>
   </section>
   <section id="waiting-screen" class="waiting-screen" aria-label="待機シーン" hidden>
     <div class="waiting-main">

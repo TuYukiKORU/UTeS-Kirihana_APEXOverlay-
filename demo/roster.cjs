@@ -21,7 +21,9 @@ function upsertTeam(roster, input) {
   if (input.editing ? input.editing !== id || position < 0 : position >= 0) {
     throw new Error('この略称は登録済みです。編集するチームを選んでください。');
   }
-  const team = { id, name, players, color: roster[position]?.color ?? defaultColor };
+  const school = input.school === undefined ? roster[position]?.school ?? '' : typeof input.school === 'string' ? input.school.trim() : null;
+  if (school === null || school.length > 48) throw new Error('学校名は48文字以内で入力してください。');
+  const team = { id, name, school, players, color: roster[position]?.color ?? defaultColor };
   const tag = input.tag ?? roster[position]?.tag ?? '';
   if (typeof tag !== 'string' || (tag && !/^[A-Z0-9]{3}$/.test(tag))) {
     throw new Error('配信用の略称は半角英数字3文字で入力してください。');

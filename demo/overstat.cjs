@@ -1,9 +1,5 @@
-const { spawn } = require('node:child_process');
-const { existsSync } = require('node:fs');
-const { mkdtemp, rm } = require('node:fs/promises');
-const os = require('node:os');
-const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
+const { withChromium } = require('./chromium.cjs');
 
 function tournamentUrl(input) {
   let url;
@@ -15,17 +11,6 @@ function tournamentUrl(input) {
   const parts = url.pathname.split('/');
   if (parts[1] === 'tournament') return `${url.origin}/${parts.slice(1, 4).join('/')}/standings/overall/scoreboard`;
   return `${url.origin}${url.pathname}`;
-}
-
-function findChromium() {
-  const folders = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);
-  const candidates = [process.env.APEX_OVERSTAT_BROWSER, ...folders.flatMap(folder => [
-    path.join(folder, 'Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join(folder, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
-  ]), '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean);
-  const executable = candidates.find(candidate => existsSync(candidate));
-  if (!executable) throw new Error('Overstat連携にはChromeまたはEdgeが必要です。');
-  return executable;
 }
 
 // Use the same Share / Export control available to viewers of a public tournament.
@@ -48,73 +33,17 @@ function readExportControl() {
 }
 
 async function readOverstatExport(url) {
-  const executable = findChromium();
-  const temporary = path.resolve(os.tmpdir());
-  const profile = await mkdtemp(path.join(temporary, 'apex-overstat-'));
-  const browser = spawn(executable, [
-    '--headless', '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check',
-    '--disable-background-networking', '--disable-extensions', `--user-data-dir=${profile}`, 'about:blank',
-  ], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-  const exited = new Promise(resolve => {
-    browser.once('close', resolve);
-    browser.once('error', resolve);
-  });
-  const pending = new Map();
-  let id = 0;
-  let buffer = '';
-  const [input, output] = browser.stdio.slice(3);
-  input.on('error', () => {});
-  output.setEncoding('utf8');
-  output.on('data', chunk => {
-    const messages = (buffer + chunk).split('\0');
-    buffer = messages.pop();
-    for (const message of messages) {
-      const response = JSON.parse(message);
-      pending.get(response.id)?.(response);
-    }
-  });
-  async function command(method, params = {}, sessionId) {
-    const requestId = ++id;
-    let timeout;
-    try {
-      const result = await Promise.race([
-        new Promise(resolve => {
-          pending.set(requestId, resolve);
-          input.write(`${JSON.stringify({ id: requestId, method, params, sessionId })}\0`);
-        }), exited.then(() => { throw new Error('Overstat用ブラウザーが終了しました。'); }),
-        new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Overstat用ブラウザーの応答がありません。')), 3000); }),
-      ]);
-      if (result.error) throw new Error('Overstat用ブラウザーを操作できません。');
-      return result.result;
-    } finally {
-      clearTimeout(timeout);
-      pending.delete(requestId);
-    }
-  }
-
-  try {
-    const { targetInfos } = await command('Target.getTargets');
-    const targetId = targetInfos.find(target => target.type === 'page')?.targetId
-      ?? (await command('Target.createTarget', { url: 'about:blank' })).targetId;
-    const { sessionId } = await command('Target.attachToTarget', { targetId, flatten: true });
-    const navigation = await command('Page.navigate', { url }, sessionId);
+  return withChromium({ preferred: process.env.APEX_OVERSTAT_BROWSER, label: 'Overstat連携', profilePrefix: 'apex-overstat-' }, async command => {
+    const navigation = await command('Page.navigate', { url });
     if (navigation.errorText) throw new Error('Overstatの公開大会ページに接続できません。');
     const deadline = Date.now() + 12000;
     while (Date.now() < deadline) {
-      const { result } = await command('Runtime.evaluate', { expression: `(${readExportControl.toString()})()`, returnByValue: true }, sessionId);
+      const { result } = await command('Runtime.evaluate', { expression: `(${readExportControl.toString()})()`, returnByValue: true });
       if (result?.value?.text) return result.value;
       await wait(300);
     }
     throw new Error('公開エクスポートがまだ取得できません。大会の公開状態と試合結果を確認してください。');
-  } finally {
-    input.end();
-    await Promise.race([exited, wait(600)]);
-    if (browser.exitCode === null) browser.kill();
-    await Promise.race([exited, wait(1200)]);
-    if (path.dirname(profile) === temporary && path.basename(profile).startsWith('apex-overstat-')) {
-      await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 }).catch(() => {});
-    }
-  }
+  });
 }
 
 function teamKey(name) {
@@ -137,11 +66,13 @@ function parseOverstatExport(data) {
     matches.push({ number: Number(number), map, rows: [] });
   }
   const names = new Set();
+  const entries = [];
   for (const [, , rawName, rawResults] of text.matchAll(/^\|p(\d+)team=(.*?)\s*\|p\1results=([^\n|]*)/gm)) {
     const name = rawName.trim();
     const key = teamKey(name);
     if (!name || names.has(key)) throw new Error('Overstatに同名のチームがあります。');
     names.add(key);
+    entries.push({ key, name });
     const pairs = rawResults.split(',');
     for (const match of matches) {
       const pair = pairs[match.number - 1]?.trim();
@@ -159,7 +90,7 @@ function parseOverstatExport(data) {
     if (!places.has(1) || places.size !== match.rows.length) throw new Error(`Game ${match.number}の着順をまだ照合できません。`);
   }
   return { id: sourceId, canonical, title: data.title.split(' - ').slice(1, -1).join(' - ') || 'Overstat',
-    killPoint: Number(killPoint[1]), placementPoints, matches };
+    killPoint: Number(killPoint[1]), placementPoints, entries, matches };
 }
 
 function correctionFor(source, overrides, number, input) {
@@ -184,7 +115,7 @@ function correctionFor(source, overrides, number, input) {
         else changes[field] = corrected[field];
       }
     }
-    if (corrected.adjustment) changes.adjustment = corrected.adjustment;
+    if (corrected.adjustment !== (row.adjustment ?? 0)) changes.adjustment = corrected.adjustment;
     else delete changes.adjustment;
     if (Object.keys(changes).length) Object.defineProperty(corrections, row.key, { value: changes, enumerable: true });
   }
@@ -192,45 +123,70 @@ function correctionFor(source, overrides, number, input) {
   return { ...overrides, [number]: corrections };
 }
 
-function resultsFor(source, overrides, number, roster) {
-  if (!source) return null;
+function sourceTeams(source) {
+  if (!source) return [];
+  return source.entries ?? [...new Map(source.matches.flatMap(game => game.rows)
+    .map(({ key, name }) => [key, { key, name }])).values()];
+}
+
+function linkedTeams(source, roster, bindings) {
+  const entries = sourceTeams(source);
+  const explicit = new Set(Object.values(bindings).filter(Boolean));
+  const matches = new Map(entries.map(({ key }) => [key,
+    roster.filter(team => !explicit.has(team.id) && [team.id, team.name].some(value => teamKey(value) === key))]));
+  const counts = new Map();
+  for (const [key, teams] of matches) {
+    if (!Object.hasOwn(bindings, key) && teams.length === 1) counts.set(teams[0].id, (counts.get(teams[0].id) ?? 0) + 1);
+  }
+  return new Map(entries.map(({ key }) => {
+    const teams = matches.get(key);
+    const team = Object.hasOwn(bindings, key) ? roster.find(entry => entry.id === bindings[key])
+      : teams.length === 1 && counts.get(teams[0].id) === 1 ? teams[0] : null;
+    return [key, team];
+  }));
+}
+
+function resultHistory(source, overrides, roster, bindings = {}) {
+  if (!source) return [];
   const history = new Map();
-  const latest = source.matches.at(-1)?.number;
-  const target = number ?? latest;
+  const results = [];
+  const linked = linkedTeams(source, roster, bindings);
   const score = value => Math.round(value * 10000) / 10000;
   for (const game of source.matches) {
-    if (game.number > target) break;
+    const sourceNumber = game.sourceNumber ?? game.number;
     const match = game.rows.map(row => {
-      const override = Object.hasOwn(overrides[game.number] ?? {}, row.key) ? overrides[game.number][row.key] : {};
+      const override = Object.hasOwn(overrides[sourceNumber] ?? {}, row.key) ? overrides[sourceNumber][row.key] : {};
       const { placement, kills, adjustment = 0 } = { ...row, ...override };
-      const matches = roster.filter(team => [team.id, team.name].some(value => teamKey(value) === row.key));
-      const team = matches.length === 1 ? matches[0] : null;
+      const team = linked.get(row.key);
       const positionPoints = source.placementPoints[placement];
       const killPoints = score(kills * source.killPoint);
-      return { key: row.key, externalName: row.name, id: team?.id ?? row.name, name: team?.name ?? row.name, color: team?.color ?? '#f495a2',
+      return { key: row.key, externalName: row.name, id: team?.id ?? row.name, name: team?.name ?? row.name, school: team?.school ?? '', color: team?.color ?? '#f495a2',
         previousPoints: history.get(row.key)?.total ?? 0,
         placement, kills, killPoints, positionPoints, adjustment, corrected: !!Object.keys(override).length,
         total: score(positionPoints + killPoints + adjustment) };
     }).sort((a, b) => a.placement - b.placement);
-    const series = new Map([...history].map(([key, row]) => [key, { ...row, previousPoints: row.total,
-      positionPoints: null, kills: null, matchPoints: null }]));
+    const series = new Map([...history].map(([key, row]) => [key, { ...row, previousPoints: row.total, positionPoints: null, kills: null, matchPoints: null }]));
     for (const row of match) {
-      series.set(row.key, { id: row.id, name: row.name, color: row.color, previousPoints: row.previousPoints,
-        key: row.key, positionPoints: row.positionPoints, kills: row.kills, matchPoints: row.total, total: score(row.previousPoints + row.total) });
+      const previousPoints = history.get(row.key)?.total ?? 0;
+      series.set(row.key, { key: row.key, id: row.id, name: row.name, school: row.school, color: row.color,
+        previousPoints, positionPoints: row.positionPoints, kills: row.kills, matchPoints: row.total, total: score(previousPoints + row.total) });
     }
-    if (game.number === target) {
-      const sorted = [...series.values()].sort((a, b) => b.total - a.total);
-      let rank = 0;
-      const ranked = sorted.map((row, index) => {
-        if (row.total !== sorted[index - 1]?.total) rank = index + 1;
-        return { ...row, rank };
-      });
-      return { matchNumber: game.number, map: game.map, winner: match[0], match, series: ranked, killPoint: source.killPoint,
-        source: { id: source.id, title: source.title, url: source.canonical } };
-    }
+    const sorted = [...series.values()].sort((a, b) => b.total - a.total);
+    let rank = 0;
+    const ranked = sorted.map((row, index) => {
+      if (row.total !== sorted[index - 1]?.total) rank = index + 1;
+      return { ...row, rank };
+    });
+    results.push({ matchNumber: game.number, sourceNumber, map: game.map, winner: match[0], match, series: ranked, killPoint: source.killPoint,
+      source: { id: source.id, title: source.title, url: source.canonical } });
     for (const [key, row] of series) history.set(key, row);
   }
-  return null;
+  return results;
 }
 
-module.exports = { tournamentUrl, readOverstatExport, parseOverstatExport, correctionFor, resultsFor };
+function resultsFor(source, overrides, number, roster) {
+  const results = resultHistory(source, overrides, roster);
+  return (number == null ? results.at(-1) : results.find(game => game.matchNumber === number)) ?? null;
+}
+
+module.exports = { tournamentUrl, readOverstatExport, parseOverstatExport, correctionFor, resultsFor, resultHistory, linkedTeams, sourceTeams };
