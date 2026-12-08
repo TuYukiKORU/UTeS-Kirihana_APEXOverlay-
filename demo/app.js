@@ -1,6 +1,7 @@
 const item = id => document.getElementById(id);
 const modeInputs = [...document.querySelectorAll('input[name="mode"]')];
 const sceneButtons = [...document.querySelectorAll('[data-scene]')];
+const sampleButtons = [...document.querySelectorAll('[data-sample-scene]')];
 const sceneLabels = Object.fromEntries(sceneButtons.map(button => [button.dataset.scene, button.textContent]));
 const waitingInputs = Object.fromEntries(['message', 'nextMatchName', 'map', 'slideProfile', 'hashtag'].map(key => [key, item(`waiting-${key}`)]));
 const slideProfile = item('slide-profile');
@@ -136,6 +137,11 @@ function renderControls() {
     button.disabled = !state || pending || (isResult(scene) && !state.results?.[scene]?.length)
       || (scene === 'champion' && !state?.final?.champion);
   }
+  for (const button of sampleButtons) {
+    const scene = button.dataset.sampleScene;
+    button.disabled = sceneButtons.find(control => control.dataset.scene === scene).disabled;
+    button.setAttribute('aria-pressed', String(previewScene === scene));
+  }
   item('result-page').disabled = !state?.results || pending;
   item('waiting-editor').disabled = !state || pending;
   item('slide-editor').disabled = !state || pending;
@@ -268,7 +274,7 @@ function hasSceneChanges() {
 }
 
 function renderScene() {
-  if (previewScene === 'champion' && !state.final?.champion) previewScene = 'game';
+  if (previewScene === 'champion' && !state.final?.champion) previewScene = state.sample && state.results ? 'match' : 'game';
   const pageCount = isResult(previewScene) ? Math.ceil((state.results?.[previewScene].length ?? 0) / 20) : 0;
   const pageSelect = item('result-page');
   resultPage = Math.min(resultPage, pageCount || 1);
@@ -423,12 +429,17 @@ function render() {
   item('reset-preview-background').hidden = !state.previewBackgroundKey;
   item('preview-background-status').textContent = state.previewBackgroundKey ? '背景画像を設定済み' : 'PNG / JPEG / WebP · 10 MBまで';
   const linked = !!state.overstat?.enabled;
+  if (state.sample && item('overstat-match-row').parentElement !== item('sample-match-slot')) {
+    item('sample-match-slot').append(item('overstat-match-row'));
+  }
+  item('sample-picker').hidden = !state.sample;
   item('ticker-controls').hidden = linked || !state.isDemo;
   for (const id of ['simulation-panel', 'activity-panel', 'leaderboard-panel', 'finish-demo']) item(id).hidden = linked || !state.isDemo;
 
-  item('match-label').textContent = state.presentation.live.matchLabel;
-  item('match-phase').textContent = linked ? 'Overstat連携' : state.preparing ? '試合準備中' : state.isDemo ? '模擬試合' : '本番';
-  item('map-label').textContent = state.presentation.live.mapLabel;
+  const matchInfo = (state.sample && state.presentation.result) || state.presentation.live;
+  item('match-label').textContent = matchInfo.matchLabel;
+  item('match-phase').textContent = state.sample ? '架空の6試合' : linked ? 'Overstat連携' : state.preparing ? '試合準備中' : state.isDemo ? '模擬試合' : '本番';
+  item('map-label').textContent = matchInfo.mapLabel;
   feed.textContent = !connected ? '接続待ち' : sceneLabels[previewScene];
   feed.parentElement.classList.toggle('is-ready', connected);
   const showingGame = previewScene === 'game';
@@ -544,6 +555,9 @@ item('result-page').addEventListener('change', event => {
   resultPage = Number(event.target.value);
   render();
 });
+for (const button of sampleButtons) {
+  button.addEventListener('click', () => sceneButtons.find(control => control.dataset.scene === button.dataset.sampleScene).click());
+}
 item('finish-demo').addEventListener('click', () => send('finishDemo'));
 item('result-next-series').addEventListener('click', async () => {
   if (!await send('showSeriesAfterMatch', { resultRef: state.program.resultRef })) return;

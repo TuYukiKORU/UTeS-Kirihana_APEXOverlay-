@@ -26,7 +26,7 @@ function readPng(encoded) {
 
 function postDetails(state, program) {
   const { mode, results, champion, page = 1 } = program;
-  const isDemo = state.isDemo && !state.overstat.enabled;
+  const isDemo = state.sample || (state.isDemo && !state.overstat.enabled);
   const tournament = results?.tournament ?? champion.tournament;
   const stage = [tournament.title || state.previewResults?.source?.title || 'Apex 大会', tournament.division].filter(Boolean).join(' · ');
   const label = mode === 'champion' ? `優勝 · ${champion.name || champion.id}`

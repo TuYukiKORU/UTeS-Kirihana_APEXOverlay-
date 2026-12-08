@@ -16,7 +16,10 @@ const { createDiscordShare } = require('./discord-share.cjs');
 const { captureResultImage } = require('./result-image.cjs');
 
 const host = '127.0.0.1';
-const port = Number(process.env.APEX_DEMO_PORT ?? 4173);
+const sample = process.argv.includes('--sample') ? require('./sample-results.cjs').sampleResults() : null;
+const port = Number(process.env.APEX_DEMO_PORT ?? (sample ? 4174 : 4173));
+const dataDirectory = sample ? path.join(__dirname, '.data', 'sample') : path.join(__dirname, '.data');
+const dataPath = (variable, filename) => (!sample && process.env[variable]) || path.join(dataDirectory, filename);
 const files = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/overlay', ['overlay.html', 'text/html; charset=utf-8']],
@@ -39,24 +42,26 @@ const maxImageBytes = 2 * 1024 * 1024;
 const maxPreviewBackgroundMb = 10;
 const maxAdImages = 10;
 const maxPreviewBackgroundBytes = maxPreviewBackgroundMb * 1024 * 1024;
-const previewBackgroundPath = process.env.APEX_PREVIEW_BACKGROUND_PATH || path.join(__dirname, '.data', 'preview-background.json');
+const previewBackgroundPath = dataPath('APEX_PREVIEW_BACKGROUND_PATH', 'preview-background.json');
 let previewBackground = loadPreviewBackground();
 const logoSlots = ['wide-white', 'wide-black', 'square-white', 'square-black'];
-const logosPath = process.env.APEX_LOGOS_PATH || path.join(__dirname, '.data', 'tournament-logos.json');
+const logosPath = dataPath('APEX_LOGOS_PATH', 'tournament-logos.json');
 let tournamentLogos = readTournamentLogos();
-const rosterPath = process.env.APEX_ROSTER_PATH || path.join(__dirname, '.data', 'roster.json');
-const sessionPath = process.env.APEX_SESSION_PATH || path.join(__dirname, '.data', 'session.json');
+const rosterPath = dataPath('APEX_ROSTER_PATH', 'roster.json');
+const sessionPath = dataPath('APEX_SESSION_PATH', 'session.json');
 let session = loadSession(sessionPath, readRoster(rosterPath, sampleRoster()), Date.now());
+if (sample && !session.program) session = { ...session, tournament: { ...session.tournament, totalMatches: sample.matches.length } };
 let state = session.match;
 let teamLogos = readTeamLogos(state.roster);
-const presentationPath = process.env.APEX_PRESENTATION_PATH || path.join(__dirname, '.data', 'presentation.json');
-const adImagePath = process.env.APEX_AD_IMAGE_PATH || path.join(__dirname, '.data', 'ad-image.json');
-const bgm = createBgmLibrary(process.env.APEX_BGM_DIR || path.join(__dirname, '.data', 'bgm'));
+const presentationPath = dataPath('APEX_PRESENTATION_PATH', 'presentation.json');
+const adImagePath = dataPath('APEX_AD_IMAGE_PATH', 'ad-image.json');
+const bgm = createBgmLibrary(dataPath('APEX_BGM_DIR', 'bgm'));
 let programBgm = session.programBgm ?? bgm.settings().assignments;
 const storedPresentation = readSetting(presentationPath, {});
 const storedText = (key, limit) => typeof storedPresentation[key] === 'string' ? storedPresentation[key].slice(0, limit) : '';
-let presentation = { day: storedText('day', 64), tournament: storedText('tournament', 64) || session.tournament.title,
-  division: storedText('division', 48) || session.tournament.division,
+let presentation = { day: storedText('day', 64) || (sample ? 'SAMPLE' : ''),
+  tournament: storedText('tournament', 64) || sample?.title || session.tournament.title,
+  division: storedText('division', 48) || (sample ? 'マッチポイント決勝' : session.tournament.division),
   slideProfile: storedText('slideProfile', 100), matches: storedPresentation.matches ?? {} };
 let ads = loadAds();
 let program = session.program?.scene ? session.program : { scene: 'game' };
@@ -66,9 +71,9 @@ let previousProgram = session.previousProgram?.scene ? session.previousProgram :
 let programLogoData = { ...tournamentLogos };
 let adOnAir = ads;
 const resultTransitionTiming = { transferMs: 1000, holdMs: 1500, revealMs: 2000 };
-const overstatPath = process.env.APEX_OVERSTAT_PATH || path.join(__dirname, '.data', 'overstat.json');
-const overstat = createOverstatSync(overstatPath, publish);
-const discord = createDiscordShare(process.env.APEX_DISCORD_PATH || path.join(__dirname, '.data', 'discord-share.json'));
+const overstatPath = dataPath('APEX_OVERSTAT_PATH', 'overstat.json');
+const overstat = createOverstatSync(overstatPath, publish, sample);
+const discord = createDiscordShare(dataPath('APEX_DISCORD_PATH', 'discord-share.json'));
 const liveApi = createLiveApi();
 let liveSocket;
 let livePublish;
@@ -298,7 +303,7 @@ function broadcastState() {
   const observation = liveApi.view(state.roster, session.liveBindings, previous ?? [], expected, usesMatchPoint(), state.mode);
   return { ...manual, roster, teams, boards, adImages: ads.images.map(image => image.key), adIntervalSec: ads.intervalSec, liveStandings, tournamentLogos: logoKeys(tournamentLogos), presentation: { day: presentation.day, tournament: presentation.tournament, division: presentation.division, live, result },
     previewBackgroundKey: previewBackground?.key ?? null, overstat: { ...status, manualInput, notices }, results: availableResults, resultRef: resultReference(availableResults),
-    tournament: tournament(), live: observation, liveVisible: session.liveVisible, ended, replayOptions, canReplay: !!replayOptions.length,
+    tournament: tournament(), sample: !!sample, live: observation, liveVisible: session.liveVisible, ended, replayOptions, canReplay: !!replayOptions.length,
     canPrepare: !status.enabled && (manual.isDemo || (manual.finished && !ended && (usesMatchPoint() || manual.matchNumber < session.tournament.totalMatches))),
     previewResults, final: finalCandidates({ ...session, match: state }, previewResults, games), canRestore: !!previousProgram,
     discordDestination: discord.destination(),
@@ -785,6 +790,15 @@ async function handle(request, response) {
     if (error.code !== 'ENOENT') throw error;
     json(response, 404, { error: 'ファイルが見つかりません。' });
   }
+}
+
+if (sample && !session.program) {
+  const final = broadcastState().final;
+  const winner = final?.leaders[0];
+  const players = state.roster.find(team => team.id === winner?.id)?.players.slice(0, 3);
+  const champion = winner && players?.length === 3
+    ? confirmChampion(final, { key: final.key, team: winner.key, school: winner.school, players }, tournament()) : null;
+  publishProgram(selectedProgram({ scene: 'match', page: 1 }, Date.now()), { forgetPrevious: true, fields: { champion } });
 }
 
 const server = http.createServer((request, response) => {

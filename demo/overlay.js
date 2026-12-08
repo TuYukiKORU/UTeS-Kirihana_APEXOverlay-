@@ -158,7 +158,7 @@ function deltaText(score) {
   return (score >= 0 ? '+' : '−') + formatScore(Math.abs(score));
 }
 
-function markMatchPoint(root, width, height, team, type, showPlacement) {
+function markMatchPoint(root, width, height, team, type) {
   const compact = height <= 50;
   if (team.matchPoint) {
     const border = document.createElementNS(svgNamespace, 'path');
@@ -167,15 +167,12 @@ function markMatchPoint(root, width, height, team, type, showPlacement) {
     border.setAttribute('class', 'mp-outline');
     root.append(border);
   }
-  if (type === 'observed' || (!team.matchPoint && !showPlacement)) return;
+  if (type === 'observed' || (!team.matchPoint && !team.absent)) return;
   const label = document.createElementNS(svgNamespace, 'text');
   label.setAttribute('x', String(type === 'lead' ? 475 : compact ? 520 : 373));
   label.setAttribute('y', String(compact ? 34 : 27));
   label.setAttribute('class', team.matchPoint ? 'mp-tag' : 'result-placement');
-  label.textContent = [
-    team.champion ? '優勝' : team.matchPoint ? team.matchPointAtStart ? 'MP' : 'MP 次戦' : null,
-    showPlacement && team.placement != null ? `着順 ${team.placement}` : showPlacement && team.absent ? '欠場' : null,
-  ].filter(Boolean).join(' · ');
+  label.textContent = team.absent ? '欠場' : team.champion ? '優勝' : team.matchPointAtStart ? 'MP' : 'MP 次戦';
   root.append(label);
 }
 
@@ -201,7 +198,9 @@ function updateChampion(champion, state) {
 
 function resultDesign(results, mode, page, ref, state) {
   const isMatch = mode === 'match';
-  const allRows = results[mode];
+  const allRows = isMatch
+    ? [...results.match].sort((a, b) => (a.placement ?? Number.MAX_SAFE_INTEGER) - (b.placement ?? Number.MAX_SAFE_INTEGER))
+    : results.series;
   const totalPages = Math.ceil(allRows.length / 20);
   const pageNumber = Math.max(1, Math.min(page, totalPages));
   const { day, matchLabel, mapLabel, mapImage } = results.broadcast;
@@ -266,7 +265,7 @@ function resultDesign(results, mode, page, ref, state) {
     const { root, fields } = createDesign(mode + '-' + type, x, y);
     root.classList.add('result-row', type);
     root.dataset.team = team.id;
-    setDesignTeam(fields, team, roster.get(team.id), team.rank);
+    setDesignTeam(fields, team, roster.get(team.id), isMatch ? team.placement : team.rank);
     setDesignText(fields.pp, team.positionPoints ?? '—');
     setDesignText(fields.kills, team.kills ?? '—');
     setDesignText(fields.total, team.absent ? '—' : formatScore(isMatch ? team.previousPoints ?? 0 : team.total));
@@ -275,7 +274,7 @@ function resultDesign(results, mode, page, ref, state) {
       if (!team.absent) transferCells.push({ delta: fields.game, total: fields.total, points: team.total, previous: team.previousPoints ?? 0 });
     }
     const [width, height] = cardShapes[type];
-    markMatchPoint(root, width, height, team, type, isMatch && !!results.matchPointThreshold);
+    markMatchPoint(root, width, height, team, type);
     prepareCard(root, fields, type);
     return root;
   });
@@ -285,7 +284,7 @@ function resultDesign(results, mode, page, ref, state) {
   item('result-legend').replaceChildren(legend);
   const mpLegend = item('match-point-legend');
   mpLegend.hidden = !results.matchPointThreshold;
-  mpLegend.textContent = isMatch ? '獲得点順　 ·　MP＝マッチポイント　 ·　MP 次戦＝次戦から優勝可能' : 'MP＝マッチポイント　 ·　MP 次戦＝次戦から優勝可能';
+  mpLegend.textContent = 'MP＝マッチポイント　 ·　MP 次戦＝次戦から優勝可能';
   return true;
 }
 
@@ -528,7 +527,7 @@ function updateBoards(state, roster, standings) {
     setDesignText(fields.total, score?.total ?? '—');
     setDesignText(fields.pp, score?.positionPoints ?? '—');
     setDesignText(fields.kills, score?.kills ?? '—');
-    if (tracked?.matchPoint) markMatchPoint(observedCard.root, 317, 106, tracked, 'observed', false);
+    if (tracked?.matchPoint) markMatchPoint(observedCard.root, 317, 106, tracked, 'observed');
   }
   item('ad-board').hidden = !ad.visible || !ad.imageKeys.length;
   updateAdSlides(ad);

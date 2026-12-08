@@ -3,7 +3,7 @@ function shareResultSelection(state, mode, page) {
   const data = mode === 'champion' ? state?.final?.champion : state?.previewResults;
   const pages = mode === 'champion' ? 1 : Math.ceil((data?.[mode]?.length ?? 0) / 20);
   if (!data || page < 1 || page > pages) return null;
-  const demo = state.isDemo && !state.overstat.enabled;
+  const demo = state.sample || (state.isDemo && !state.overstat.enabled);
   const label = mode === 'match' ? '試合結果' : mode === 'series' ? '総合順位' : '優勝';
   const matchLabel = mode === 'champion' ? '' : `第${data.matchNumber}試合${mode === 'series' ? '終了時点' : ''}`;
   const stage = [data.tournament.title || state.previewResults?.source?.title || 'Apex 大会', data.tournament.division].filter(Boolean).join(' · ');

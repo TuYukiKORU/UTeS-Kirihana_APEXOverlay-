@@ -58,15 +58,18 @@ function createOverstatControls(item, send) {
     select.disabled = !working || !remote?.enabled;
     item('overstat-save').disabled = !working || !state?.results?.source;
     if (!remote) return;
+    item('overstat-form').hidden = remote.sample;
+    if (remote.sample) item('overstat-intro').textContent = 'このデモは同梱の架空データを使います。画面上部から試合を選べます。';
     if (previousUrl !== remote.url) {
       previousUrl = remote.url;
       url.value = remote.url;
     }
     item('overstat-connect').textContent = remote.enabled ? '接続先を設定' : '自動取得を開始';
     const status = item('overstat-status');
-    status.textContent = !remote.enabled ? '未接続' : remote.running ? '取得中' : remote.error ? '取得エラー' : remote.checkedAt ? '同期済み' : '接続待ち';
+    status.textContent = remote.sample ? `サンプル · ${remote.games.length}試合`
+      : !remote.enabled ? '未接続' : remote.running ? '取得中' : remote.error ? '取得エラー' : remote.checkedAt ? '同期済み' : '接続待ち';
     status.classList.toggle('is-visible', remote.enabled && !remote.error);
-    item('overstat-fetch').hidden = !remote.enabled;
+    item('overstat-fetch').hidden = !remote.enabled || remote.sample;
     item('overstat-updated').textContent = remote.checkedAt
       ? `${remote.games.length}試合 · 最終取得 ${formatter.format(remote.checkedAt)} · 60秒間隔`
       : '試合終了後のデータを自動取得します';
@@ -94,7 +97,7 @@ function createOverstatControls(item, send) {
     const key = JSON.stringify(remote.games);
     if (gameOptions !== key) {
       gameOptions = key;
-      select.replaceChildren(new Option('最新試合に追従', ''), ...[...remote.games].reverse().map(game =>
+      select.replaceChildren(new Option(remote.sample ? '最終試合' : '最新試合に追従', ''), ...[...remote.games].reverse().map(game =>
         new Option(`GAME ${game.number}${game.sourceNumber !== game.number ? ` · Overstat GAME ${game.sourceNumber}` : ''}${game.map ? ` · ${game.map}` : ''}${game.manual ? ' · 手入力' : ''}`, game.number)));
     }
     select.value = remote.number === null ? '' : String(remote.number);

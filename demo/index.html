@@ -51,6 +51,14 @@
         </div>
         <div class="match-context"><span id="match-phase" class="badge is-live">模擬試合</span><strong id="match-label">MATCH 03</strong><span id="map-label">World’s Edge</span></div>
       </div>
+      <div id="sample-picker" class="action-row sample-picker" aria-label="サンプル結果の選択" hidden>
+        <div id="sample-match-slot"></div>
+        <div class="action-row" aria-label="サンプルのプレビュー">
+          <button type="button" class="button" data-sample-scene="match">試合結果</button>
+          <button type="button" class="button" data-sample-scene="series">総合順位</button>
+          <button type="button" class="button" data-sample-scene="champion">優勝</button>
+        </div>
+      </div>
       <div class="dashboard">
         <section class="panel preview" aria-labelledby="preview-title">
           <div class="panel-heading"><h2 id="preview-title">配信プレビュー</h2><span class="feed-label"><i></i><span id="feed-label">接続待ち</span></span></div>
@@ -230,7 +238,7 @@
         <section id="overstat" class="panel overstat" aria-labelledby="overstat-title">
           <div class="panel-heading"><h2 id="overstat-title">Overstat連携</h2><span id="overstat-status" class="badge" role="status">未接続</span></div>
           <div class="panel-body">
-            <p class="panel-lead">公開大会ページのURLを貼ると、試合結果を約60秒ごとに自動で取り込みます。</p>
+            <p id="overstat-intro" class="panel-lead">公開大会ページのURLを貼ると、試合結果を約60秒ごとに自動で取り込みます。</p>
             <form id="overstat-form">
               <label class="field" for="overstat-url">公開大会URL</label>
               <div class="input-row"><input type="url" id="overstat-url" required maxlength="600" placeholder="https://overstat.gg/tournament/…" autocomplete="off"><button type="submit" id="overstat-connect" class="button primary-button">自動取得を開始</button></div>

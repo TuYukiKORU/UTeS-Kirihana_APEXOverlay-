@@ -5,7 +5,7 @@ const { validateManualRows } = require('./match.cjs');
 const { matchPointResults, placementPoints } = require('./match-point.cjs');
 const { replayReason } = require('./replay.cjs');
 
-function createOverstatSync(filename, publish) {
+function createOverstatSync(filename, publish, sample = null) {
   let saved = { enabled: false, url: '', source: null, corrections: {}, supplements: [], bindings: {}, replays: {}, pendingReplays: {},
     checkedAt: null, archive: {}, number: null, revision: 0 };
   try {
@@ -14,6 +14,7 @@ function createOverstatSync(filename, publish) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
+  if (sample) saved = { ...saved, enabled: true, url: '', source: sample };
   let running = false;
   let nextCheck = 0;
   let error = '';
@@ -61,7 +62,7 @@ function createOverstatSync(filename, publish) {
   }
 
   async function poll(now) {
-    if (!saved.enabled || running || now < nextCheck) return;
+    if (sample || !saved.enabled || running || now < nextCheck) return;
     const current = sequence;
     running = true;
     error = '';
@@ -98,6 +99,9 @@ function createOverstatSync(filename, publish) {
     get enabled() { return saved.enabled; },
     poll,
     action(action, maxMatches, roster = [], matchPoint = false) {
+      if (sample && ['connectOverstat', 'stopOverstat', 'refreshOverstat'].includes(action.type)) {
+        throw new Error('このデモでは同梱のサンプルを使用します。');
+      }
       switch (action.type) {
         case 'connectOverstat': {
           const url = tournamentUrl(action.url);
@@ -211,7 +215,7 @@ function createOverstatSync(filename, publish) {
       const replayedRounds = [...Object.values(saved.replays).map(entry => entry.round), ...Object.keys(saved.pendingReplays).map(Number)];
       const nextReplay = nextReplayRound(source);
       return {
-        status: { enabled: saved.enabled, url: saved.url, running: saved.enabled && running, error: saved.enabled ? error : '',
+        status: { enabled: saved.enabled, sample: !!sample, url: saved.url, running: saved.enabled && running, error: saved.enabled ? error : '',
           checkedAt: saved.checkedAt, number: saved.number === null ? null : results?.matchNumber ?? null, revision: saved.revision,
           sourceId: source?.id, replaySource: source?.id ?? saved.url, manualInput: latest?.championKey ? null : manualInput(source),
           entries: sourceTeams(source).map(team => ({ ...team, binding: linked.get(team.key)?.id ?? '' })),

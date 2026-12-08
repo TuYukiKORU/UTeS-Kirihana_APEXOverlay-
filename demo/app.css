@@ -145,6 +145,9 @@ input[type="range"] { width: 100%; accent-color: #da354f; }
 /* ---------- Live view layout ---------- */
 .dashboard { display: grid; grid-template-columns: minmax(0, 1fr) clamp(270px, 25vw, 341px); grid-template-areas: "preview sidebar" "competition sidebar" "manual sidebar" "liveapi sidebar" "boards sidebar" "overstat sidebar" "roster sidebar" "leaderboard sidebar"; gap: var(--gap); align-items: start; }
 .preview { grid-area: preview; }
+.sample-picker { margin: 0 0 12px; }
+.sample-picker .inline-field { margin: 0; }
+.sample-picker [aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
 #competition { grid-area: competition; }
 #manual { grid-area: manual; }
 #liveapi { grid-area: liveapi; }
