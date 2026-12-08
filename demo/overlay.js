@@ -154,6 +154,16 @@ function deltaText(score) {
   return (score >= 0 ? '+' : '−') + formatScore(Math.abs(score));
 }
 
+const goldThreshold = 50;
+
+// Recolor the card's backing gradient (and the white PP / kills plate) gold.
+function markGold(root) {
+  root.classList.add('is-gold');
+  const backing = [...root.querySelectorAll('path')].find(path => path.getAttribute('fill')?.startsWith('url(#'));
+  const id = backing?.getAttribute('fill').match(/url\(#([^)]+)\)/)?.[1];
+  root.querySelector('[id="' + id + '"]')?.classList.add('gold-backing');
+}
+
 function resultDesign(results, mode, page, ref, state) {
   const isMatch = mode === 'match';
   const allRows = results[mode];
@@ -229,6 +239,8 @@ function resultDesign(results, mode, page, ref, state) {
       setDesignText(fields.game, deltaText(team.total));
       transferCells.push({ delta: fields.game, total: fields.total, points: team.total, previous: team.previousPoints });
     }
+    // 50 PTS reached: match result judges the points before this match is added, standings the total.
+    if ((isMatch ? team.previousPoints : team.total) >= goldThreshold) markGold(root);
     prepareCard(root, fields, type);
     return root;
   });
