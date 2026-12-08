@@ -57,6 +57,11 @@ function setupGame() {
     streak.setAttribute('opacity', '0');
     streak.setAttribute('aria-hidden', 'true');
     backing.after(streak);
+    backing.classList.add('tile-backing');
+    stats.querySelector('path[fill-rule="evenodd"]')?.classList.add('tile-plate');
+    stats.querySelector('path[aria-label="PTS"]')?.classList.add('tile-pts');
+    card.fields.total.classList.add('tile-pts');
+    addTileGold(card.root);
     card.parts = { stats, identity, streak };
     return card;
   });
@@ -204,6 +209,26 @@ function markGold(root) {
   const backing = [...root.querySelectorAll('path')].find(path => path.getAttribute('fill')?.startsWith('url(#'));
   const id = backing?.getAttribute('fill').match(/url\(#([^)]+)\)/)?.[1];
   root.querySelector('[id="' + id + '"]')?.classList.add('gold-backing');
+}
+
+// A gold gradient for a standings tile; the CSS switches the backing to it while the tile is .is-gold.
+function addTileGold(root) {
+  let defs = root.querySelector(':scope > defs');
+  if (!defs) {
+    defs = document.createElementNS(svgNamespace, 'defs');
+    root.prepend(defs);
+  }
+  const gradient = document.createElementNS(svgNamespace, 'linearGradient');
+  gradient.id = 'tile-gold-' + ++designInstance;
+  for (const [key, value] of Object.entries({ x1: 0, y1: 0, x2: 0, y2: 1 })) gradient.setAttribute(key, value);
+  for (const [offset, color] of [[0, '#f6e4ad'], [1, '#cfa452']]) {
+    const stop = document.createElementNS(svgNamespace, 'stop');
+    stop.setAttribute('offset', offset);
+    stop.setAttribute('stop-color', color);
+    gradient.append(stop);
+  }
+  defs.append(gradient);
+  root.style.setProperty('--tile-gold', 'url(#' + gradient.id + ')');
 }
 
 function resultDesign(results, mode, page, ref, state) {
@@ -660,6 +685,9 @@ function updateGame(state) {
     setDesignText(fields.total, team.total);
     // Teams already out of the match stay on the board, but their text and logo recede.
     setEliminated(fields, !linked && !state.finished && team.placement != null);
+    // Same 50 PTS rule as the result screen: 試合暫定 judges points before this match, 総合暫定 the total.
+    const judged = !linked && state.mode !== 'series' ? team.previousPoints : team.total;
+    card.root.classList.toggle('is-gold', judged >= goldThreshold);
   }
   if (turning) animateTickerPage(previousTiles);
   else if (lastPage && lastPage !== pageKey) cards.animate([{ opacity: .48 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
