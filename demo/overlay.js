@@ -196,6 +196,16 @@ function updateChampion(champion, state) {
   }));
 }
 
+const goldThreshold = 50;
+
+// Recolor the card's backing gradient (and the white PP / kills plate) gold.
+function markGold(root) {
+  root.classList.add('is-gold');
+  const backing = [...root.querySelectorAll('path')].find(path => path.getAttribute('fill')?.startsWith('url(#'));
+  const id = backing?.getAttribute('fill').match(/url\(#([^)]+)\)/)?.[1];
+  root.querySelector('[id="' + id + '"]')?.classList.add('gold-backing');
+}
+
 function resultDesign(results, mode, page, ref, state) {
   const isMatch = mode === 'match';
   const allRows = isMatch
@@ -275,6 +285,8 @@ function resultDesign(results, mode, page, ref, state) {
     }
     const [width, height] = cardShapes[type];
     markMatchPoint(root, width, height, team, type);
+    // 50 PTS reached: match result judges the points before this match is added, standings the total.
+    if ((isMatch ? team.previousPoints : team.total) >= goldThreshold) markGold(root);
     prepareCard(root, fields, type);
     return root;
   });

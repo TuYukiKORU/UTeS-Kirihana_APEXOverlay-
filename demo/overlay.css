@@ -62,6 +62,10 @@ body.preview { background: #23372e var(--preview-background, url('/arena.png')) 
 .result-screen { background: rgb(26.48066 26.48066 26.48066); color: #fff; }
 #result-title { margin: 0; line-height: 0; }
 .result-logo { position: absolute; left: 1720px; top: 37px; width: 139px; height: 139px; object-fit: contain; }
+/* Cards at 50 PTS or more: muted champagne gold that sits on the dark charcoal screen. */
+.result-row.is-gold .gold-backing stop:first-child { stop-color: #f6e4ad; }
+.result-row.is-gold .gold-backing stop:last-child { stop-color: #cfa452; }
+.result-row.is-gold path[fill="white"] { fill: #fff4d6; }
 #result-pagination { position: absolute; left: 105px; top: 1005px; font: 15px Oswald, sans-serif; }
 .mp-outline { fill: none; stroke: #eab640; stroke-width: 4px; pointer-events: none; }
 .figma-layout .mp-tag, .figma-layout .result-placement { filter: none; font: 700 19px "LINE Seed JP", sans-serif; }
