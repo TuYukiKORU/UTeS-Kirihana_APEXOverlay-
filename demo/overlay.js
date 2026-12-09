@@ -8,6 +8,8 @@ const status = item('status');
 const resultScreen = item('result-screen');
 const resultRows = item('result-rows');
 const championScreen = item('champion-screen');
+const winnerScreen = item('winner-screen');
+const winnerLabels = winnerScreen.querySelectorAll('.winner-fit-label');
 const waitingScreen = item('waiting-screen');
 const slideScreen = item('slide-screen');
 const programPlayer = preview || capture || options.get('monitor') === '1' ? null : createBgmPlayer();
@@ -124,6 +126,10 @@ function setImage(image, src) {
   image.hidden = !src;
 }
 
+function teamLogoUrl(team) {
+  return team?.logoKey ? `/team-logo?team=${encodeURIComponent(team.id)}&v=${encodeURIComponent(team.logoKey)}` : null;
+}
+
 function tournamentLogo(logos, slot) {
   const key = logos[slot];
   return key ? '/tournament-logo?slot=' + slot + '&v=' + encodeURIComponent(key) : null;
@@ -192,8 +198,7 @@ function updateChampion(champion, state) {
   const eventSlot = ['square-white', 'wide-white'].find(slot => state.tournamentLogos[slot]);
   setImage(item('champion-event-logo'), tournamentLogo(state.tournamentLogos, eventSlot));
   const team = state.roster.find(entry => entry.id === champion.id);
-  setImage(item('champion-team-logo'), team?.logoKey
-    ? `/team-logo?team=${encodeURIComponent(team.id)}&v=${encodeURIComponent(team.logoKey)}` : null);
+  setImage(item('champion-team-logo'), teamLogoUrl(team));
   item('champion-lineup').replaceChildren(...champion.players.map(name => {
     const player = document.createElement('li');
     player.textContent = name;
@@ -201,14 +206,86 @@ function updateChampion(champion, state) {
   }));
 }
 
+function fitWinnerLabels() {
+  if (winnerScreen.hidden) return;
+  for (const label of winnerLabels) {
+    if (label.offsetWidth) {
+      label.style.setProperty('--winner-label-scale', Math.min(1, label.parentElement.clientWidth / label.offsetWidth));
+    }
+  }
+}
+document.fonts.addEventListener('loadingdone', fitWinnerLabels);
+
+function updateWinner(team, heading, day, matchLabel, logos) {
+  const title = heading?.trim() || 'WINNER';
+  const labels = { 'winner-title': title, 'winner-title-repeat': title, 'winner-day': day, 'winner-match': matchLabel };
+  let changed = false;
+  for (const [id, text] of Object.entries(labels)) {
+    const label = item(id);
+    if (label.textContent !== text) {
+      label.textContent = text;
+      label.parentElement.hidden = !text;
+      changed = true;
+    }
+  }
+  if (changed) fitWinnerLabels();
+  item('winner-tag').textContent = team.tag || team.id;
+  item('winner-name').textContent = team.name;
+  const logo = item('winner-logo');
+  setImage(logo, teamLogoUrl(team));
+  logo.style.setProperty('--winner-logo-scale', (team.logoScale ?? 100) / 100);
+  const placeholder = item('winner-placeholder');
+  placeholder.textContent = Array.from(team.name).slice(0, 2).join('');
+  placeholder.hidden = !logo.hidden;
+  const slot = ['wide-white', 'wide-black'].find(variant => logos[variant]);
+  const brand = item('winner-brand');
+  brand.hidden = !slot;
+  brand.classList.toggle('is-dark-logo', slot === 'wide-black');
+  setImage(item('winner-event-logo'), tournamentLogo(logos, slot));
+}
+
 const goldThreshold = 50;
 
 // Recolor the card's backing gradient (and the white PP / kills plate) gold.
-function markGold(root) {
+function markGold(root, height) {
   root.classList.add('is-gold');
-  const backing = [...root.querySelectorAll('path')].find(path => path.getAttribute('fill')?.startsWith('url(#'));
+  const backing = root.querySelector('path[fill^="url(#"]');
   const id = backing?.getAttribute('fill').match(/url\(#([^)]+)\)/)?.[1];
-  root.querySelector('[id="' + id + '"]')?.classList.add('gold-backing');
+  const gradient = root.querySelector('[id="' + id + '"]');
+  gradient?.classList.add('gold-backing');
+  if (capture || !gradient) return;
+
+  const light = document.createElementNS(svgNamespace, 'linearGradient');
+  light.id = 'result-light-' + ++designInstance;
+  for (const [offset, opacity] of [[0, 0], [.55, .48], [1, 0]]) {
+    const stop = document.createElementNS(svgNamespace, 'stop');
+    stop.setAttribute('offset', offset);
+    stop.setAttribute('stop-color', '#fff8e2');
+    stop.setAttribute('stop-opacity', opacity);
+    light.append(stop);
+  }
+
+  const clip = document.createElementNS(svgNamespace, 'clipPath');
+  clip.id = light.id + '-clip';
+  const shape = document.createElementNS(svgNamespace, 'path');
+  shape.setAttribute('d', backing.getAttribute('d'));
+  shape.setAttribute('fill', 'black');
+  clip.append(shape);
+  gradient.parentElement.append(light, clip);
+
+  const layer = document.createElementNS(svgNamespace, 'g');
+  layer.setAttribute('clip-path', `url(#${clip.id})`);
+  layer.setAttribute('aria-hidden', 'true');
+  const band = document.createElementNS(svgNamespace, 'g');
+  band.classList.add('result-light-sweep');
+  const streak = document.createElementNS(svgNamespace, 'rect');
+  streak.setAttribute('width', '160');
+  streak.setAttribute('height', height);
+  streak.setAttribute('transform', 'skewX(-24)');
+  streak.setAttribute('fill', `url(#${light.id})`);
+  band.append(streak);
+  layer.append(band);
+  backing.after(layer);
 }
 
 // A gold gradient for a standings tile; the CSS switches the backing to it while the tile is .is-gold.
@@ -311,7 +388,7 @@ function resultDesign(results, mode, page, ref, state) {
     const [width, height] = cardShapes[type];
     markMatchPoint(root, width, height, team, type);
     // 50 PTS reached: match result judges the points before this match is added, standings the total.
-    if ((isMatch ? team.previousPoints : team.total) >= goldThreshold) markGold(root);
+    if ((isMatch ? team.previousPoints : team.total) >= goldThreshold) markGold(root, height);
     prepareCard(root, fields, type);
     return root;
   });
@@ -695,11 +772,13 @@ function updateGame(state) {
 }
 
 const crossfadeMs = 500;
-const sceneElement = scene => ({ game: overlay, match: resultScreen, series: resultScreen, waiting: waitingScreen, slide: slideScreen, champion: championScreen })[scene];
+const scenes = { game: overlay, match: resultScreen, series: resultScreen, waiting: waitingScreen,
+  slide: slideScreen, champion: championScreen, winner: winnerScreen };
+const sceneElement = scene => scenes[scene];
 
 function startCrossfade(nextScene) {
   for (const ghost of document.querySelectorAll('.scene-ghost')) ghost.remove();
-  for (const element of [overlay, resultScreen, waitingScreen, slideScreen, championScreen]) {
+  for (const element of new Set(Object.values(scenes))) {
     for (const effect of element.getAnimations()) if (effect.id === 'scene-fade') effect.cancel();
   }
   const outgoing = sceneElement(lastScene);
@@ -754,15 +833,18 @@ function renderOutput(state) {
       return { ...entry, matchLabel: draft.match || entry.defaultMatchLabel, mapLabel: map || entry.autoMapLabel,
         mapImage: map ? mapImagePath(map) : entry.autoMapImage };
     };
-    state = { ...state, presentation: { ...state.presentation, live: applyDraft(state.presentation.live) } };
+    state = { ...state, presentation: { ...state.presentation, day: previewDraft.day,
+      live: applyDraft(state.presentation.live), result: applyDraft(state.presentation.result) } };
     if (state.results) state.results = { ...state.results, broadcast: { ...applyDraft(state.results.broadcast), day: previewDraft.day } };
   }
   const selection = preview ? previewSelection : state.program;
   const { scene } = selection;
   const results = preview ? previewPlayback?.results ?? state.results : state.programResults;
   const champion = preview ? state.final?.champion?.token === selection.championToken ? state.final?.champion : null : selection.champion;
+  const winner = scene === 'winner' ? state.roster.find(team => team.id === selection.winner?.teamId) : null;
   const showingResult = (scene === 'match' || scene === 'series') && !!results;
-  const visibleScene = sceneElement(scene) && (!['match', 'series'].includes(scene) || showingResult) ? scene : 'none';
+  const visibleScene = sceneElement(scene) && (scene !== 'winner' || winner)
+    && (!['match', 'series'].includes(scene) || showingResult) ? scene : 'none';
   const transferPlayback = preview ? previewPlayback?.transition : selection.transition;
   // Match → series keeps its own score-transfer animation; every other scene change crossfades.
   if (lastScene && lastScene !== visibleScene && !(lastScene === 'match' && visibleScene === 'series' && transferPlayback)) {
@@ -773,6 +855,7 @@ function renderOutput(state) {
   resultScreen.hidden = !showingResult;
   waitingScreen.hidden = scene !== 'waiting';
   championScreen.hidden = scene !== 'champion' || !champion;
+  winnerScreen.hidden = !winner;
   updateSlides(slideScreen, scene === 'slide' ? selection.slideProfile : '', 'ACCUP Slides');
   if (programPlayer?.select(visibleScene === 'none' ? null : selection.bgmTrack ?? null)) playProgramBgm();
   if (showingResult) renderResult(state, results, selection);
@@ -781,6 +864,13 @@ function renderOutput(state) {
     resultKey = undefined;
     resultEntry = undefined;
     if (scene === 'waiting') updateWaiting(selection.waiting, state.tournamentLogos);
+    if (winner) {
+      const entry = [state.presentation.live, state.presentation.result].find(entry => entry?.key === selection.winner.presentationKey)
+        ?? state.presentation.live;
+      const day = preview ? state.presentation.day : selection.winner.day;
+      const matchLabel = preview ? entry.matchLabel : selection.winner.matchLabel;
+      updateWinner(winner, selection.winner.heading, day ?? '', matchLabel ?? '', state.tournamentLogos);
+    }
     if (scene === 'game') updateGame(state);
   }
 }
@@ -789,7 +879,7 @@ if (preview) {
   window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'scene-preview') return;
     const selection = event.data.selection;
-    if (!selection || !['game', 'match', 'series', 'waiting', 'slide', 'champion'].includes(selection.scene)) return;
+    if (!selection || !Object.hasOwn(scenes, selection.scene)) return;
     previewSelection = selection;
     previewDraft = event.data.draft;
     const playback = event.data.playback;

@@ -4,6 +4,8 @@ const sceneButtons = [...document.querySelectorAll('[data-scene]')];
 const sampleButtons = [...document.querySelectorAll('[data-sample-scene]')];
 const sceneLabels = Object.fromEntries(sceneButtons.map(button => [button.dataset.scene, button.textContent]));
 const waitingInputs = Object.fromEntries(['message', 'nextMatchName', 'map', 'slideProfile', 'hashtag'].map(key => [key, item(`waiting-${key}`)]));
+const winnerTeam = item('winner-team');
+const winnerHeading = item('winner-heading');
 const slideProfile = item('slide-profile');
 const bgmFile = item('bgm-file');
 const bgmGroups = [...document.querySelectorAll('[data-bgm-group]')];
@@ -51,6 +53,7 @@ let previewScene = 'game';
 let resultPage = 1;
 let waitingInitialized = false;
 let waitingEndsAt = 0;
+let winnerTeamsKey;
 let previewSelectionKey;
 let previewPlayback;
 
@@ -144,11 +147,13 @@ function renderControls() {
   }
   item('result-page').disabled = !state?.results || pending;
   item('waiting-editor').disabled = !state || pending;
+  item('winner-editor').disabled = !state || pending;
   item('slide-editor').disabled = !state || pending;
   item('stop-wait-clock').disabled = !waitingEndsAt;
   renderBgmControls(working);
   const canPublish = state && (!isResult(previewScene) || state.results?.[previewScene]?.length)
-    && (previewScene !== 'champion' || !!state.final?.champion);
+    && (previewScene !== 'champion' || !!state.final?.champion)
+    && (previewScene !== 'winner' || !!winnerTeam.value);
   item('publish-scene').disabled = !working || !canPublish || !hasSceneChanges();
   item('finish-demo').disabled = !working || state?.preparing || state?.finished;
   rosterControls.render(state, working);
@@ -223,9 +228,26 @@ function initializeWaiting() {
   waitingInitialized = true;
 }
 
+function renderWinnerTeams(selected = winnerTeam.value) {
+  const teams = state.roster.map(({ id, name }) => [id, name]);
+  const key = JSON.stringify(teams);
+  if (key !== winnerTeamsKey) {
+    winnerTeam.replaceChildren(new Option('チームを選択', ''),
+      ...teams.map(([id, name]) => new Option(`${name}（${id}）`, id)));
+    winnerTeamsKey = key;
+  }
+  const value = teams.some(([id]) => id === selected) ? selected : '';
+  if (winnerTeam.value !== value) winnerTeam.value = value;
+}
+
+function winnerDraft() {
+  return { teamId: winnerTeam.value, heading: winnerHeading.value.trim(), presentationKey: currentNameEntry().key };
+}
+
 function sceneSelection() {
   if (isResult(previewScene)) return { scene: previewScene, page: resultPage, resultRef: state.resultRef };
   if (previewScene === 'champion') return { scene: previewScene, championToken: state.final?.champion?.token };
+  if (previewScene === 'winner') return { scene: previewScene, winner: winnerDraft() };
   if (previewScene === 'waiting') return { scene: previewScene, waiting: waitingDraft() };
   if (previewScene === 'slide') return { scene: previewScene, slideProfile: slideProfile.value.trim() };
   return { scene: previewScene };
@@ -270,6 +292,13 @@ function hasSceneChanges() {
   if (previewScene === 'waiting') return JSON.stringify(waitingDraft()) !== JSON.stringify(program.waiting);
   if (previewScene === 'slide') return slideProfile.value.trim() !== program.slideProfile;
   if (previewScene === 'champion') return state.final?.champion?.token !== program.champion?.token;
+  if (previewScene === 'winner') {
+    const { teamId, heading, presentationKey } = winnerDraft();
+    return teamId !== program.winner?.teamId || heading !== program.winner?.heading
+      || presentationKey !== program.winner?.presentationKey
+      || state.presentation.day !== program.winner?.day
+      || currentNameEntry().matchLabel !== program.winner?.matchLabel;
+  }
   return isResult(previewScene) && (resultPage !== program.page || state.resultRef !== program.resultRef);
 }
 
@@ -285,6 +314,8 @@ function renderScene() {
   pageSelect.value = String(resultPage);
   for (const button of sceneButtons) button.setAttribute('aria-pressed', String(button.dataset.scene === previewScene));
   item('waiting-editor').hidden = previewScene !== 'waiting';
+  item('winner-editor').hidden = previewScene !== 'winner';
+  if (previewScene === 'winner') renderWinnerTeams();
   item('slide-editor').hidden = previewScene !== 'slide';
   item('preview-background-controls').hidden = previewScene !== 'game';
   item('on-air-scene').textContent = sceneLabels[state.program.scene];
@@ -580,6 +611,7 @@ item('publish-scene').addEventListener('click', async () => {
   render();
 });
 item('waiting-editor').addEventListener('input', render);
+item('winner-editor').addEventListener('input', render);
 slideProfile.addEventListener('input', render);
 for (const input of bgmGroups) {
   input.addEventListener('change', () => send('assignBgm', { group: input.dataset.bgmGroup, track: input.value || null }));
@@ -861,6 +893,10 @@ function setNameTarget(value) {
   tournamentTarget.value = value;
   item('presentation-error').hidden = true;
   renderPresentation();
+  if (previewScene === 'winner') {
+    renderScene();
+    renderControls();
+  }
 }
 presentationTarget.addEventListener('change', () => setNameTarget(presentationTarget.value));
 tournamentTarget.addEventListener('change', () => setNameTarget(tournamentTarget.value));
@@ -908,6 +944,13 @@ function connect() {
         resultPage = page ?? 1;
       }
       if (previewScene === 'waiting') initializeWaiting();
+      if (previewScene === 'winner') {
+        renderWinnerTeams(state.program.winner?.teamId);
+        winnerHeading.value = state.program.winner?.heading ?? '';
+        if (state.presentation.result && state.presentation.result.key === state.program.winner?.presentationKey) {
+          presentationTarget.value = 'result';
+        }
+      }
     }
     render();
   };

@@ -86,6 +86,11 @@ let programTeamLogos = new Map(teamLogos);
 if (session.program && !session.program.scene) program = migrateProgram(session.program) ?? program;
 if (session.previousProgram && !session.previousProgram.scene) previousProgram = migrateProgram(session.previousProgram);
 if (!program.presentation && program.scene === 'game') program.presentation = broadcastResults().live;
+for (const saved of [program, previousProgram]) {
+  if (saved?.scene === 'winner' && saved.winner && saved.winner.day === undefined) {
+    saved.winner = winnerWithPresentation(saved.winner);
+  }
+}
 if (session.assets && session.program?.scene) restoreAssets(session.assets);
 else snapshotProgramAssets();
 if (session.adOnAir) {
@@ -343,6 +348,29 @@ function readWaiting(waiting, now) {
   return { ...fields, endsAt: waiting.endsAt };
 }
 
+function readWinner(winner) {
+  if (!state.roster.some(team => team.id === winner?.teamId)) {
+    throw new Error('勝者発表に表示するチームを選んでください。');
+  }
+  if (typeof winner.heading !== 'string' || winner.heading.trim().length > 64) {
+    throw new Error('勝者発表の見出しは64文字以内で入力してください。');
+  }
+  const entry = winnerPresentationEntry(winner.presentationKey);
+  return { teamId: winner.teamId, heading: winner.heading.trim(), presentationKey: entry.key };
+}
+
+function winnerPresentationEntry(key) {
+  const { live, result } = broadcastResults();
+  if (key === undefined || key === live.key) return live;
+  if (key === result?.key) return result;
+  throw new Error('試合が切り替わりました。勝者発表の表示名を確認して再度反映してください。');
+}
+
+function winnerWithPresentation(winner) {
+  const entry = winnerPresentationEntry(winner.presentationKey);
+  return { ...winner, presentationKey: entry.key, day: presentation.day, matchLabel: entry.matchLabel };
+}
+
 function selectedProgram(action, now) {
   const scene = action.scene;
   if (scene === 'game') {
@@ -353,6 +381,9 @@ function selectedProgram(action, now) {
   }
   if (scene === 'slide') {
     return { scene, slideProfile: action.slideProfile };
+  }
+  if (scene === 'winner') {
+    return { scene, winner: winnerWithPresentation(action.winner) };
   }
   if (scene === 'champion') {
     const champion = broadcastState().final?.champion;
@@ -706,6 +737,7 @@ async function handle(request, response) {
           : action.type === 'hideResult' ? { scene: 'game' } : action;
         const now = Date.now();
         if (selection.scene === 'waiting') selection = { ...selection, waiting: readWaiting(selection.waiting, now) };
+        if (selection.scene === 'winner') selection = { ...selection, winner: readWinner(selection.winner) };
         if (selection.scene === 'slide') selection = { ...selection, slideProfile: readSlideProfile(selection.slideProfile) };
         if (action.type === 'publishScene' && ['match', 'series'].includes(action.scene)) {
           // Check the reference against the results the preview showed, before the new names change it.

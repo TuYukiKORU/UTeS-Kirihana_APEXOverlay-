@@ -32,7 +32,7 @@ body.preview { background: #23372e var(--preview-background, url('/arena.png')) 
 }
 
 /* Figma source canvas: 1920 × 1080. Smaller previews scale the complete canvas. */
-#overlay, .result-screen, .waiting-screen, .champion-screen {
+#overlay, .result-screen, .waiting-screen, .champion-screen, .winner-screen {
   position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px;
   transform: translate(-50%, -50%) scale(var(--canvas-scale, 1)); overflow: hidden;
 }
@@ -59,13 +59,26 @@ body.preview { background: #23372e var(--preview-background, url('/arena.png')) 
   padding: 0 19px; background: #262626; font: 18px Oswald, sans-serif;
 }
 
-.result-screen { background: rgb(26.48066 26.48066 26.48066); color: #fff; }
+.result-screen, .winner-screen { background: rgb(26.48066 26.48066 26.48066); color: #fff; }
 #result-title { margin: 0; line-height: 0; }
 .result-logo { position: absolute; left: 1720px; top: 37px; width: 139px; height: 139px; object-fit: contain; }
 /* Cards at 50 PTS or more: muted champagne gold that sits on the dark charcoal screen. */
 .result-row.is-gold .gold-backing stop:first-child { stop-color: #f6e4ad; }
 .result-row.is-gold .gold-backing stop:last-child { stop-color: #cfa452; }
 .result-row.is-gold path[fill="white"] { fill: #fff4d6; }
+.result-light-sweep { visibility: hidden; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .result-row.is-gold:not(.result-ghost) .result-light-sweep {
+    visibility: visible;
+    transform-box: view-box;
+    animation: result-light-sweep 6s linear infinite;
+  }
+}
+/* All rows begin together, with the first pass after the staggered result intro. */
+@keyframes result-light-sweep {
+  0%, 70% { transform: translateX(-160px); }
+  90%, 100% { transform: translateX(calc(100% + 46px)); }
+}
 /* Standings tiles at 50 PTS or more: the same gold body, dark text, and a dark PTS plate with gold figures. */
 .ticker .figma-layout.is-gold .tile-backing { fill: var(--tile-gold); }
 .ticker .figma-layout.is-gold [fill="white"]:not(.tile-plate) { fill: #252525; }
@@ -92,6 +105,164 @@ body.preview { background: #23372e var(--preview-background, url('/arena.png')) 
 #champion-lineup { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; list-style: none; padding: 0; margin: 0; }
 #champion-lineup li { border-left: 5px solid #efbd56; padding: 13px 18px; background: #292929; font-size: 25px; overflow-wrap: anywhere; }
 #champion-score { margin: 0; color: #f5cf7c; font-size: 29px; }
+
+/* The LoL VS team's logo, tag and name stack in the Apex results palette. */
+.winner-screen {
+  font-family: "LINE Seed JP", "Yu Gothic UI", sans-serif;
+  text-align: center;
+}
+.winner-stage {
+  position: absolute;
+  inset: 37px 400px auto;
+  display: grid;
+  gap: 1px;
+}
+.winner-stage p { margin: 0; line-height: 1; }
+.winner-day { color: #f6e4ad; font: 700 37px Oswald, "LINE Seed JP", sans-serif; }
+.winner-match { font: 700 59px Oswald, "LINE Seed JP", sans-serif; }
+.winner-fit-label {
+  display: inline-block;
+  flex: none;
+  white-space: nowrap;
+  transform: scale(var(--winner-label-scale, 1));
+}
+.winner-title {
+  position: absolute;
+  display: flex;
+  justify-content: center;
+  width: 1024px;
+  margin: 0;
+  color: #f6e4ad;
+  font: 700 292px/1 Oswald, "LINE Seed JP", sans-serif;
+  letter-spacing: .06em;
+  transform: translate(-50%, -50%) rotate(var(--winner-title-angle));
+}
+/* Fit the text along the rotated heading without pulling its outside edge inward. */
+.winner-title .winner-fit-label { transform: scaleX(var(--winner-label-scale, 1)); }
+.winner-title-left {
+  left: 112px;
+  top: 566px;
+  --winner-title-angle: -90deg;
+  --winner-title-entry: 1200px;
+}
+.winner-title-right {
+  left: 1808px;
+  top: 514px;
+  --winner-title-angle: 90deg;
+  --winner-title-entry: -1200px;
+}
+/* Keep the VS panel's local dimensions and scale the whole panel to fit between the stage and logo. */
+.winner-team {
+  position: absolute;
+  left: 50%;
+  top: 152px;
+  width: 974px;
+  height: 968px;
+  transform: translateX(-50%) scale(.8);
+  transform-origin: center top;
+}
+.winner-diamond {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 675px;
+  height: 675px;
+  border: 3px solid transparent;
+  background: linear-gradient(135deg, #363636, #1d1d1d 70%) padding-box,
+    linear-gradient(135deg, #f6e4ad, #cfa452) border-box;
+  translate: -50% -50%;
+  transform: rotate(45deg);
+}
+.winner-logo {
+  position: absolute;
+  inset: 191px 0 auto;
+  display: grid;
+  place-items: center;
+}
+.winner-logo-art {
+  display: grid;
+  place-items: center;
+  width: 456px;
+  height: 456px;
+  overflow: hidden;
+}
+#winner-logo {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: scale(var(--winner-logo-scale, 1));
+}
+#winner-placeholder { color: #f6e4ad; font-size: 120px; }
+.winner-identity {
+  position: absolute;
+  inset: 650px 185px auto;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  text-shadow: 0 2px 16px #0009;
+}
+.winner-tag {
+  color: #f6e4ad;
+  font-size: 103px;
+  line-height: 1.05;
+}
+.winner-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 232px;
+  overflow: hidden;
+  font-size: 31px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.winner-brand {
+  position: absolute;
+  inset: auto 734px 38px;
+  height: 66px;
+}
+.winner-brand.is-dark-logo { padding: 6px 24px; background: #f5f5f2; }
+#winner-event-logo { width: 100%; height: 100%; object-fit: contain; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .winner-screen:not(.scene-ghost) {
+    --winner-entry-ease: cubic-bezier(.16, 1, .3, 1);
+    --winner-intro-duration: 3500ms;
+  }
+  .winner-screen:not(.scene-ghost) .winner-title { animation: winner-title-reveal var(--winner-intro-duration) var(--winner-entry-ease) both; }
+  .winner-screen:not(.scene-ghost) .winner-stage { animation: winner-label-in 560ms var(--winner-entry-ease) both; }
+  .winner-screen:not(.scene-ghost) .winner-diamond {
+    animation: winner-diamond-in 640ms var(--winner-entry-ease) both,
+      winner-diamond-turn 24s cubic-bezier(.82, 0, .18, 1) var(--winner-intro-duration) infinite;
+  }
+  .winner-screen:not(.scene-ghost) .winner-logo { animation: winner-logo-in 650ms var(--winner-entry-ease) 1000ms both; }
+  .winner-screen:not(.scene-ghost) .winner-tag { animation: winner-label-in 440ms var(--winner-entry-ease) 1570ms both; }
+  .winner-screen:not(.scene-ghost) .winner-name { animation: winner-label-in 440ms var(--winner-entry-ease) 1690ms both; }
+}
+@keyframes winner-title-reveal {
+  0%, 64% { translate: 0 var(--winner-title-entry); }
+  24%, 89%, 100% { translate: 0 0; }
+  39% { translate: 0 0; animation-timing-function: cubic-bezier(.65, 0, .82, .08); }
+  /* Return to the entry side while the heading is completely off screen. */
+  63% { translate: 0 calc(-1 * var(--winner-title-entry)); animation-timing-function: steps(1, end); }
+}
+@keyframes winner-diamond-in {
+  from { opacity: 0; transform: rotate(16deg) scale(.62); }
+}
+@keyframes winner-diamond-turn {
+  /* Each quarter takes six seconds: one second to turn and five seconds at rest. */
+  0% { rotate: 0deg; }
+  4.1666667%, 25% { rotate: 90deg; }
+  29.1666667%, 50% { rotate: 180deg; }
+  54.1666667%, 75% { rotate: 270deg; }
+  79.1666667%, 100% { rotate: 360deg; }
+}
+@keyframes winner-logo-in {
+  from { opacity: 0; filter: brightness(2); transform: scale(.86); }
+}
+@keyframes winner-label-in {
+  from { opacity: 0; transform: translateY(22px); }
+}
 
 .waiting-screen {
   display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 64px;

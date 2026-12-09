@@ -71,6 +71,7 @@
           <div class="scene-editor">
             <div class="scene-options" role="group" aria-label="プレビューするシーン">
               <button type="button" class="button" data-scene="game" aria-pressed="true">試合画面</button>
+              <button type="button" class="button" data-scene="winner" aria-pressed="false" disabled>勝者発表</button>
               <button type="button" class="button" data-scene="match" aria-pressed="false" disabled>試合結果</button>
               <button type="button" class="button" data-scene="series" aria-pressed="false" disabled>総合順位</button>
               <button type="button" class="button" data-scene="champion" aria-pressed="false" hidden disabled>優勝</button>
@@ -100,6 +101,13 @@
                 <p id="champion-error" class="board-error" role="alert" hidden></p>
               </form>
             </details>
+            <fieldset id="winner-editor" class="sub-section" hidden>
+              <legend class="sub-legend">勝者発表</legend>
+              <div class="form-grid">
+                <label class="field">チーム<select id="winner-team" required></select></label>
+                <label class="field">見出し（任意）<input id="winner-heading" type="text" maxlength="64" placeholder="WINNER"></label>
+              </div>
+            </fieldset>
             <form id="presentation-form" class="sub-section">
               <div class="sub-heading"><h3>表示名</h3><div class="action-row"><span id="presentation-status" class="muted pending-note" role="status"></span><button type="button" id="discard-names" class="quiet-button" hidden>変更を取り消す</button></div></div>
               <p class="hint field-note">入力内容はプレビューにすぐ反映され、「本番へ反映」を押したときに保存・送出されます。</p>

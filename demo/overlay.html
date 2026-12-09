@@ -37,6 +37,28 @@
     <ul id="champion-lineup" aria-label="出場選手"></ul>
     <p id="champion-score"></p>
   </section>
+  <section id="winner-screen" class="winner-screen" aria-label="勝者発表" hidden>
+    <header class="winner-stage">
+      <p class="winner-day" hidden><span id="winner-day" class="winner-fit-label"></span></p>
+      <p class="winner-match" hidden><span id="winner-match" class="winner-fit-label"></span></p>
+    </header>
+    <h1 class="winner-title winner-title-left"><span id="winner-title" class="winner-fit-label"></span></h1>
+    <div class="winner-title winner-title-right" aria-hidden="true"><span id="winner-title-repeat" class="winner-fit-label"></span></div>
+    <div class="winner-team">
+      <div class="winner-diamond" aria-hidden="true"></div>
+      <div class="winner-logo">
+        <div class="winner-logo-art">
+          <img id="winner-logo" alt="" hidden>
+          <span id="winner-placeholder" aria-hidden="true" hidden></span>
+        </div>
+      </div>
+      <div class="winner-identity">
+        <strong id="winner-tag" class="winner-tag"></strong>
+        <span id="winner-name" class="winner-name"></span>
+      </div>
+    </div>
+    <footer id="winner-brand" class="winner-brand" hidden><img id="winner-event-logo" alt="大会ロゴ"></footer>
+  </section>
   <section id="waiting-screen" class="waiting-screen" aria-label="待機シーン" hidden>
     <div class="waiting-main">
       <header class="waiting-event">
